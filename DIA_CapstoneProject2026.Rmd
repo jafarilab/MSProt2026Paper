@@ -119,7 +119,7 @@ Define the input files for each software package and the output directory for th
 # ***************************************
 # ******** localRepo = c("Mohi", "Peyman") ***************
 
-localRepo <- "Peyman"
+localRepo <- "Mohi"
 
 # ***************************************************
 
@@ -1945,9 +1945,6 @@ saveRDS(p, "Outputs/Precursor_retention_after_filtering.rds")
 Precursor-level filtering was performed independently for AlphaDIA, DIA-NN, Spectronaut, and MaxDIA. Precursors were retained if they had positive, non-missing intensities in at least two-thirds of the samples within any one experimental condition, preserving condition-specific signals. Annotated decoys, reverse hits, and potential contaminants were excluded. Proteotypic filtering was applied using DIA-NN's explicit annotation and a single-protein-identifier criterion for MaxDIA; however, proteotypic status could not be reliably verified for AlphaDIA and Spectronaut, so these precursors were retained pending further assessment. No minimum peptide count per protein was imposed. Following filtering, AlphaDIA retained 62.5%, DIA-NN 67.8%, Spectronaut 90.8%, and MaxDIA 63.6% of their initial precursors. Spectronaut's higher retention reflects its nearly complete quantitative matrix, whereas detection-frequency filtering had a greater impact on the other pipelines. Differences in software-specific quantification and proteotypic annotations should therefore be considered when interpreting precursor coverage.
 
 
-
-
-
 ## 10. Normalization
 Systematic technical variation between LC-MS runs can introduce differences in measured precursor intensities that are unrelated to biological conditions. Pre-normalization QC revealed batch-associated intensity shifts across the four DIA analysis pipelines. To account for run-level differences, the Median of Ratios method was applied independently to each software's log2-transformed precursor intensities. Normalization factors were calculated using `nfLogMedianOfRatios()` and subtracted from each corresponding run using `sweep()`. The normalized intensities were stored in a new assay named `precursors_norm`, preserving the original precursors and `precursors_log` assays.
 
@@ -3365,7 +3362,7 @@ NIMAA_protein_figure
 ### - Vis lollipop
 
 ```{r NIMAA-protein-summary-lollipop, eval= FALSE, fig.width=11, fig.height=5.5, dpi=300}
-NIMAA_lollipop_data <- nimma_proteins |>
+NIMAA_lollipop_data <- NIMAA_proteins |>
     dplyr::transmute(
         Software = as.character(Software),
         # Percentage of original matrix retained
