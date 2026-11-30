@@ -4838,7 +4838,7 @@ The correlation matrices reveal high overall protein-level similarity between sa
 # ============================================================
 # Publication-quality protein identification UpSet plot
 # ============================================================
-rm(list = setdiff(ls(), c("cache_dir", "software_names")))
+rm(list = setdiff(ls(), c("cache_dir", "software_names", "sample_design")))
 invisible(gc(verbose = FALSE))
 
 # Consistent software colors for all subsequent figures
@@ -5005,7 +5005,7 @@ The UpSet plot shows substantial agreement in protein identification across the 
 # Harmonize precursor identifiers across DIA pipelines
 # Stripped peptide sequence + precursor charge
 # ============================================================
-rm(list = setdiff(ls(), c("cache_dir", "software_names")))
+rm(list = setdiff(ls(), c("cache_dir", "software_names", "sample_design")))
 invisible(gc(verbose = FALSE))
 
 # Consistent software colors for all subsequent figures
@@ -5135,7 +5135,7 @@ p_upset_precursors <- ComplexUpset::upset(
       outline_color = list(active = "black", inactive = "grey80"))),
   
   # Color active dots according to their software
-  queries = lapply(names(protein_sets), function(s) {
+  queries = lapply(names(precursor_sets), function(s) {
     ComplexUpset::upset_query(set = s, fill = unname(software_colors[[s]]),
                               only_components = "intersections_matrix")}),
   set_sizes = (ComplexUpset::upset_set_size(geom = ggplot2::geom_bar(
@@ -5223,7 +5223,7 @@ Precursor-level identification overlap revealed a substantial shared proteomic c
 # ============================================================
 # Sequence-charge coverage per protein group across DIA tools
 # ============================================================
-rm(list = setdiff(ls(), c("cache_dir", "software_names")))
+rm(list = setdiff(ls(), c("cache_dir", "software_names", "sample_design")))
 invisible(gc(verbose = FALSE))
 
 # Consistent software colors for all subsequent figures
@@ -5514,7 +5514,7 @@ saveRDS(
 
 ### - JUN Precursor
 
-```{r}
+```{r JUN_Precursor}
 # ============================================================
 # JUN (P05412): normalized precursor intensities
 # CTRL vs KO across five acquisition batches
@@ -5825,7 +5825,7 @@ print(p_jun)
 
 ### - JUN Protein
 
-```{r}
+```{r JUN_Protein}
 # ============================================================
 # JUN (P05412): normalized protein intensities
 # CTRL vs KO across five acquisition batches
@@ -6134,8 +6134,8 @@ print(p_jun)
 
 ### - LOBO AUC
 
-```{r}
-rm(list = setdiff(ls(), c("cache_dir", "software_names")))
+```{r LOBO_AUC}
+rm(list = setdiff(ls(), c("cache_dir", "software_names", "sample_design")))
 software_order <- c("AlphaDIA", "DIANN", "Spectronaut", "MaxDIA")
 qf_files <- setNames(
   file.path(cache_dir, paste0("qf_", software_order, "_filtered_final.rds")),
