@@ -103,10 +103,8 @@ knitr::kable(
 # without printing the full output in the PDF.
 session_file <- "R_session_info.txt"
 
-writeLines(
-  capture.output(utils::sessionInfo()),
-  con = session_file
-)
+# writeLines(capture.output(utils::sessionInfo()), con = session_file)
+
 ```
 
 
@@ -1562,6 +1560,180 @@ saveRDS(qf_spectro, combined_qf_files[["Spectronaut"]])
 
 plot(qf_spectro)
 ```
+
+## *** Peak QC
+
+```{r spectronaut-intensity-one-QC}
+rm(list = setdiff(ls(), c("cache_dir", "software_names")))
+invisible(gc(verbose = FALSE))
+localRepo <- "Peyman"
+if (localRepo == 'Mohi'){
+  base_dir <- path.expand("/Users/nvd448/Documents/MSProt2026/")
+  file_spectronaut <- file.path(base_dir,                             
+            "Search_outputs/Spectronaut/FilteredCleaned_Spectronaut_Report.RDS")
+  } else if (localRepo == 'Peyman'){
+    base_dir <- path.expand("~/Desktop/proj/MsProteomics/Data_4groups")
+    file_spectronaut <- file.path(base_dir, "FilteredCleaned_Spectronaut_Report.RDS")
+  }
+#-----------------------------------------
+# -----------------------
+# ---- helpers ------------
+# --------------------
+# ------------------------------------------------------------
+# Import and standardize one software at a time
+# ------------------------------------------------------------
+read_precursors <- function(software) {
+  if (software == "Spectronaut") {
+    dt <- as.data.table(readRDS(file_spectronaut))
+    old <- c("R.FileName", "EG.PrecursorId", "PEP.StrippedSequence",
+             "PG.ProteinGroups", "FG.Quantity", "EG.PEP", "EG.Cscore",
+             "EG.IsDecoy", "EG.IsImputed", "Potential.contaminant")
+    new <- c("Run", "Precursor.Id", "Stripped.Sequence", "Protein.Group",
+             "Precursor.Quantity", "PEP", "Cscore", "Decoy", "IsImputed",
+             "Potential.contaminant")
+    stopifnot(all(old %in% names(dt)))
+    dt <- dt[, ..old]
+    setnames(dt, old, new)
+
+  } else stop("Unknown software: ", software)
+
+  # ------------------------------------------------------------
+  # Standardize missing text annotations
+  # ------------------------------------------------------------
+  for (field in intersect(
+    c("Genes", "Reverse", "Potential.contaminant"),
+    names(dt)
+  )) {
+    v <- dt[[field]]
+    if (is.character(v)) {
+      # Empty or whitespace-only strings become NA
+      v[!is.na(v) & trimws(v) == ""] <- NA_character_
+      data.table::set(dt, j = field, value = v)
+    }
+  }
+  # Apply filename standardization to distinct run labels (not 20 million rows).
+  original_runs <- unique(as.character(dt$Run))
+  cleaned_runs <- sub("\\.raw$", "", basename(original_runs), ignore.case = TRUE)
+  if (anyNA(original_runs) || anyDuplicated(cleaned_runs)) {
+    stop(software, ": missing or colliding run names after standardization")
+  }
+  dt[, Run := cleaned_runs[match(as.character(Run), original_runs)]]
+  dt[, Precursor.Id := as.character(Precursor.Id)]
+  if (anyNA(dt$Precursor.Id) || any(!nzchar(dt$Precursor.Id))) {
+    stop(software, ": missing/empty precursor IDs")
+  }
+  if (!is.numeric(dt$Precursor.Quantity)) {
+    stop(software, ": intensity is not numeric")
+  }
+  dt
+}
+# -----------------------------------------------------------------------
+# ------- Resolve duplicates, clean intensities -----------
+# -------------------------------------------------------------------
+clean_precursors <- function(dt, software) {
+  n_before <- nrow(dt)
+  duplicates <- n_before - uniqueN(dt, by = c("Run", "Precursor.Id"))
+  zeros_before <- sum(dt$Precursor.Quantity == 0, na.rm = TRUE)
+  missing_before <- sum(is.na(dt$Precursor.Quantity))
+
+  # Original priorities: nonmissing quantity, then best identification scores.
+  if (software == "Spectronaut") {
+    dt[, .missing_qty := is.na(Precursor.Quantity)]
+    if (software == "Spectronaut") {
+      setorderv(dt, c("Run", "Precursor.Id", ".missing_qty", "PEP", "Cscore"),
+               order = c(1L, 1L, 1L, 1L, -1L), na.last = TRUE)
+    } else {
+      setorderv(dt, c("Run", "Precursor.Id", ".missing_qty", "PEP", "Q.Value"),
+               order = rep(1L, 5L), na.last = TRUE)
+    }
+    dt <- unique(dt, by = c("Run", "Precursor.Id"))
+    dt[, .missing_qty := NULL]
+  } else if (duplicates != 0L) {
+    stop(software, ": unexpected duplicate precursor-run keys")
+  }
+
+  stopifnot(uniqueN(dt, by = c("Run", "Precursor.Id")) == nrow(dt))
+  if (any(is.infinite(dt$Precursor.Quantity)) ||
+      any(dt$Precursor.Quantity < 0, na.rm = TRUE)) {
+    stop(software, ": invalid negative/infinite intensities")
+  }
+  # As in the original workflow: zero intensity means not quantified.
+  dt[!is.na(Precursor.Quantity) & Precursor.Quantity == 0,
+     Precursor.Quantity := NA_real_]
+
+  n_runs <- uniqueN(dt$Run)
+  n_ids <- uniqueN(dt$Precursor.Id)
+  if (n_runs != 84L) stop(software, ": expected 84 runs, found ", n_runs)
+  per_run <- dt[, .N, by = Run]$N
+
+  message(sprintf(
+    "raw rows: %s | duplicate rows removed: %s | cleaned rows: %s | runs: %s | unique precursors: %s | raw zeros: %s | raw NA: %s | cleaned NA: %s",
+    format(n_before, big.mark = ",", scientific = FALSE),
+    format(duplicates, big.mark = ",", scientific = FALSE),
+    format(nrow(dt), big.mark = ",", scientific = FALSE),
+    n_runs, format(n_ids, big.mark = ",", scientific = FALSE),
+    format(zeros_before, big.mark = ",", scientific = FALSE),
+    format(missing_before, big.mark = ",", scientific = FALSE),
+    format(sum(is.na(dt$Precursor.Quantity)), big.mark = ",", scientific = FALSE)
+  ))
+  message(sprintf("precursor observations per run (min / median / max): %s / %s / %s",
+                  min(per_run), median(per_run), max(per_run)))
+  dt
+}
+# -------------------------------
+software <- software_names[3]  # "Spectronaut"
+dt <- read_precursors(software)
+dt <- as.data.table(clean_precursors(dt, software))
+colnames(dt)
+
+# All exported records: intensity-one prevalence
+x <- dt[["Precursor.Quantity"]]
+is_one <- is.finite(x) & x == 1
+
+n_total <- sum(is.finite(x))
+n_one <- sum(is_one)
+pct_one <- 100 * n_one / n_total
+
+# Target-only identification-confidence statistics
+qc_one <- dt[is_one & Decoy == FALSE]
+
+pep <- qc_one$PEP[is.finite(qc_one$PEP)]
+cscore <- qc_one$Cscore[is.finite(qc_one$Cscore)]
+
+spectronaut_one_qc <- data.table(
+  Total_finite = n_total,
+  N_intensity_one = n_one,
+  Pct_intensity_one = pct_one,
+  N_target_intensity_one = nrow(qc_one),
+  N_valid_PEP = length(pep),
+  Median_PEP = median(pep),
+  Median_Cscore = median(cscore),
+  Pct_PEP_above_0.1 = 100 * mean(pep > 0.1),
+  Pct_Negative_Cscore = 100 * mean(cscore < 0)
+)
+
+print(spectronaut_one_qc)
+
+# Generate manuscript-ready Results sentence
+with(spectronaut_one_qc, {
+  cat(sprintf(
+    paste0(
+      "\nIntensity-one values accounted for %.2f%% ",
+      "of reported finite precursor intensities. ",
+      "These observations were predominantly associated with ",
+      "low identification confidence ",
+      "(median PEP = %.3f; median Cscore = %.2f), ",
+      "with %.1f%% exhibiting PEP values greater than 0.1.\n"
+    ),
+    Pct_intensity_one,
+    Median_PEP,
+    Median_Cscore,
+    Pct_PEP_above_0.1
+  ))
+})
+
+```
+
 
 ## *** Removing outlier
 One LC-MS run (Group1_c-jun_KO_1) exhibited an atypical precursor intensity distribution across multiple DIA analysis pipelines, most prominently in AlphaDIA and DIA-NN. Given the consistency of this observation across software tools and the availability of additional replicates for the corresponding condition, the run was excluded from downstream quantitative analysis. Normalization was subsequently recalculated using the remaining 83 runs.
