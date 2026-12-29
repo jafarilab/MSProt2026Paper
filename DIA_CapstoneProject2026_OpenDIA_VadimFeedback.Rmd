@@ -1,0 +1,1075 @@
+---
+title: "Sensitivity of DIA Pipeline Benchmarks to Software FDR Filtering"
+subtitle: "Supplement to: Comparative Evaluation of Five DIA Proteomics Pipelines (Capstone Project 2026)"
+author: "Mohieddin Jafari"
+date: "`r format(Sys.Date(), '%Y-%m-%d')`"
+output:
+  pdf_document:
+    toc: true
+    toc_depth: 2
+    number_sections: true
+    fig_caption: true
+    latex_engine: xelatex
+geometry: margin=0.85in
+fontsize: 10pt
+---
+
+# Scope and interpretation of the comparison
+
+The pipelines evaluated in the main report (AlphaDIA, DIA-NN, MaxDIA, OpenDIA and Spectronaut) almost certainly differ widely in their effective false discovery rate (FDR) and in their false-transfer rate (the rate of wrongly transferred identifications between runs, e.g. by match-between-runs or cross-run RT passes). The false-transfer rate cannot be measured with the present design; this requires two-species (entrapment-type) designs. The benchmarks of the main report therefore describe what a scientist using each software with the filters applied in this study will see. **They are not a ranking of the software**: a better value in any benchmark cannot be attributed to better software, because it may simply reflect a more permissive or a stricter effective FDR, and false discoveries in the differential-abundance tests can in turn be driven by the identification FDR of the software.
+
+This document is the stand-alone sensitivity analysis that accompanies the main report (`DIA_CapstoneProject2026_OpenDIA.Rmd`). It examines how sensitive each benchmark is to the FDR filtering applied to the software reports: the q-value filters of the exported reports are varied (DIA-NN: false-transfer control by `Q.Value`/`PG.Q.Value` and global-FDR control by `Lib.Q.Value`/`Lib.PG.Q.Value`; MaxDIA: `Q-value`; OpenDIA: protein-group q-values; Spectronaut: `EG.Cscore` with a decoy-estimated FDR). AlphaDIA exports no identification scores in the files used here and cannot be included in this FDR sweep. A second issue raised in the review, the protein-inference mode of AlphaDIA, is examined separately (section "Protein-inference mode of AlphaDIA"). The default settings of this analysis reproduce the protein matrices of the main report, whose cached objects (`qf_<software>_filtered_final.rds`) are used for validation.
+
+# Setup
+
+```{r setup, include=FALSE}
+# TRUE  = run the (incremental) sweep: settings whose result file already exists in
+#         R_cache/fdr_sensitivity_5sw are NOT recomputed, so re-knitting is cheap.
+# FALSE = knit only from the cached sweep results.
+run_analysis <- TRUE
+
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
+                      fig.align = "center", out.width = "100%")
+
+# Paths (same layout as the main report)
+base_dir  <- path.expand("/Users/nvd448/Documents/MSProt2026/")
+cache_dir <- file.path(base_dir, "R_cache")
+stopifnot(dir.exists(cache_dir))
+
+# Objects kept by the clean-up at the start of the analysis chunks
+keep_globals <- c("keep_globals", "run_analysis", "cache_dir", "base_dir")
+software_names <- c("AlphaDIA", "DIANN", "MaxDIA", "OpenDIA", "Spectronaut")
+
+dir.create("Outputs_5software/fdr_sensitivity", showWarnings = FALSE, recursive = TRUE)
+dir.create("Manuscript_5software", showWarnings = FALSE)
+```
+
+```{r packages, include=FALSE}
+pkgs <- c("data.table", "dplyr", "tidyr", "ggplot2", "arrow", "iq", "limma",
+          "matrixStats", "QFeatures", "SummarizedExperiment", "knitr", "scales")
+missing_pkgs <- pkgs[!vapply(pkgs, requireNamespace, logical(1), quietly = TRUE)]
+if (length(missing_pkgs)) stop("Missing packages: ", paste(missing_pkgs, collapse = ", "))
+invisible(lapply(c("data.table", "dplyr", "tidyr", "ggplot2", "QFeatures"), function(p)
+  suppressPackageStartupMessages(library(p, character.only = TRUE))))
+```
+
+# Sensitivity of the benchmarks to software FDR filtering
+
+**Rationale.** Software reports differ in their effective FDR and false-transfer rate, and neither can be validated in this design. A benchmark that is insensitive to the filter strength is robust to these unobservable errors; a benchmark that moves with the filter reflects, at least partly, the identification error of the software rather than its "true performance". Each exported report is therefore re-filtered at a grid of thresholds, and the full downstream workflow (detection filter, median-of-ratios normalisation, MaxLFQ aggregation) and the benchmarks are recomputed for every setting.
+
+**What is varied for each software** (thresholds can only be *tightened* relative to what is present in the exported file, unless a new report is generated):
+
+- *AlphaDIA*: not available (no scores exported).
+- *DIA-NN* (parquet report): (i) false transfers, `Q.Value` and `PG.Q.Value` $\le t$ with the global filters kept at 1%; (ii) global FDR, `Lib.Q.Value` and `Lib.PG.Q.Value` $\le t$ with `Q.Value` $\le$ 1%. The report used so far contains only precursors with `Q.Value` $\le$ 1%. **To extend the curve beyond 1%, DIA-NN has to be re-run with the precursor FDR filter set to 50%** and the report saved as `Search_outputs/DIANN/Team2_DIA-NN_qvalue50/Team2_DIA-NN_report.parquet` (the path is set in chunk `fdr_sweep_compute`; DIA-NN v2.7 or later, otherwise an adapted workflow is needed). If that file exists, the DIA-NN grid is extended automatically up to 50%.
+- *MaxDIA*: `Q-value` of the evidence table. The main analysis applied no `Q-value` filter.
+- *OpenDIA*: only protein-group q-values are exported (`protein_groups.tsv`); precursors are kept in a run only if their protein group passes the run-level (or global) q-value threshold in that run.
+- *Spectronaut*: `EG.Cscore`. Decoys are present in the report, so each cut-off is annotated with its decoy-estimated FDR (decoys / targets among precursor-run rows). The main analysis applied no score filter.
+
+The "harmonised ~1% filter" is DIA-NN's default setting, MaxDIA `Q-value` $\le$ 1%, OpenDIA run-level protein-group q-value $\le$ 1%, and Spectronaut at the most permissive `Cscore` with decoy-estimated FDR $\le$ 1%. These filters are **not** equivalent: they act at different levels (precursor or protein group) and on different score types, so they only make the settings more comparable, not equal.
+
+**Benchmarks recomputed** (68 retained runs): protein groups quantified, protein completeness, median pooled within-condition SD (within condition and batch), the number of significant proteins for KO vs CTRL after 6 h cisplatin, the AUC for JUN (KO vs CTRL), the overlap of the significant set with the software's own default, and the agreement (Lin's CCC) of the log2 fold changes with the default results of the other swept tools. Differential abundance in this sweep uses `limma` (batch-adjusted, robust empirical Bayes) instead of `msqrob2`, because the sweep involves several dozen settings; the default setting reproduces the protein matrices of the main analysis (validation table below), but the number of significant proteins is not identical to the `msqrob2` results of the main report.
+
+```{r fdr_sweep_compute, message=TRUE, warning=FALSE, eval=run_analysis}
+rm(list = setdiff(ls(), c(keep_globals, "cache_dir", "software_names")))
+invisible(gc(verbose = FALSE))
+suppressPackageStartupMessages({library(data.table); library(dplyr)})
+stopifnot(requireNamespace("iq", quietly = TRUE), requireNamespace("limma", quietly = TRUE),
+          requireNamespace("matrixStats", quietly = TRUE), requireNamespace("arrow", quietly = TRUE))
+# ============================================================
+# FDR-sensitivity engine (sourced by the test harness and pasted into the Rmd)
+# Requires: data.table, arrow, dplyr, iq, limma, matrixStats
+# ============================================================
+
+fdr_excluded_run <- "Group1_c-jun_KO_1"
+
+# --- sample annotation (same rules as make_sample_annotation in section 4) ---
+fdr_sample_annotation <- function(runs) {
+  genotype <- ifelse(grepl("c-jun_KO", runs, ignore.case = TRUE), "KO",
+                     ifelse(grepl("CTRL", runs, ignore.case = TRUE), "CTRL", NA))
+  jnk  <- grepl("JNK-IN-8", runs, ignore.case = TRUE)
+  cddp <- grepl("cDDP", runs, ignore.case = TRUE)
+  treatment <- ifelse(jnk & cddp, "JNK_IN_8_cDDP",
+                      ifelse(jnk, "JNK_IN_8", ifelse(cddp, "cDDP", "Untreated")))
+  time <- ifelse(grepl("06h", runs), "6h", ifelse(grepl("24h", runs), "24h",
+                 ifelse(treatment == "Untreated", "Baseline", NA)))
+  batch <- ifelse(grepl("^Group[1-4]", runs), sub("^(Group[1-4]).*", "\\1", runs), "20260331")
+  data.frame(Run = runs, genotype = genotype, treatment = treatment, time = time,
+             condition = paste(genotype, treatment, time, sep = "_"),
+             Batch = batch, stringsAsFactors = FALSE)
+}
+
+fdr_clean_run <- function(z) sub("\\.raw$", "", basename(z), ignore.case = TRUE)
+
+# --- loaders: long table with Run, Precursor.Id, Protein.Group, qty, score columns -----
+# Every loader applies the SAME base filters as the main analysis (decoys,
+# contaminants, proteotypic proxy) and returns the score columns unfiltered.
+fdr_load_diann <- function(file) {
+  ds <- arrow::open_dataset(file, format = "parquet")
+  need <- c("Run", "Precursor.Id", "Protein.Group", "Proteotypic", "Decoy",
+            "Precursor.Normalised", "Q.Value", "PG.Q.Value", "Global.Q.Value",
+            "Global.PG.Q.Value", "Lib.Q.Value", "Lib.PG.Q.Value")
+  stopifnot(all(need %in% names(ds)))
+  L <- ds |> dplyr::select(dplyr::all_of(need)) |>
+    dplyr::filter(Decoy == 0, Proteotypic == 1) |> dplyr::collect()
+  L <- data.table::as.data.table(L)
+  L[, Run := fdr_clean_run(Run)]
+  data.table::setnames(L, "Precursor.Normalised", "qty")
+  L[, `:=`(Decoy = NULL, Proteotypic = NULL, qty = as.numeric(qty))]
+  L
+}
+
+fdr_load_maxdia <- function(file) {
+  mx <- data.table::as.data.table(readRDS(file))
+  L <- mx[, .(Run = fdr_clean_run(`Raw file`),
+              Precursor.Id = paste(`Modified sequence`, Charge, sep = "_"),
+              Protein.Group = `Leading proteins`, Protein.Ids = Proteins,
+              qty = Intensity, Q = `Q-value`, PEP = PEP,
+              flagged = (!is.na(Reverse) & Reverse == "+") |
+                        (!is.na(`Potential contaminant`) & `Potential contaminant` == "+"))]
+  rm(mx)
+  # proteotypic proxy as in the main analysis: a single protein identifier
+  L <- L[!flagged & !is.na(Protein.Ids) & nzchar(trimws(Protein.Ids)) &
+           !grepl(";", Protein.Ids, fixed = TRUE)]
+  L[, `:=`(flagged = NULL, Protein.Ids = NULL)]
+  L
+}
+
+fdr_load_spectronaut <- function(file) {
+  sp <- data.table::as.data.table(readRDS(file))
+  L <- sp[, .(Run = fdr_clean_run(R.FileName), Precursor.Id = as.character(EG.PrecursorId),
+              Protein.Group = PG.ProteinGroups, qty = FG.Quantity,
+              PEP = EG.PEP, Cscore = EG.Cscore, Decoy = EG.IsDecoy,
+              Contam = Potential.contaminant)]
+  rm(sp)
+  # Decoy-estimated FDR table (rows) before decoys are dropped
+  ths <- c(Inf, 20, 10, 5, 0, -5, -10, -20, -Inf)
+  est <- data.table::rbindlist(lapply(ths, function(th) {
+    k <- !is.na(L$Cscore) & L$Cscore >= th
+    data.table::data.table(threshold = th, targets = sum(k & !L$Decoy), decoys = sum(k & L$Decoy),
+                           est_fdr = sum(k & L$Decoy) / max(1, sum(k & !L$Decoy)))
+  }))
+  # decoys / contaminants are dropped AFTER duplicate resolution (as in the main analysis);
+  # raw intensity 1 is a floor artefact (section 'Spectro 1 to NA'), also set to NA after de-duplication
+  L[, `:=`(drop_flag = Decoy | !(is.na(Contam) | Contam %in% c("", "-", "FALSE", "0")),
+           floor_flag = !is.na(qty) & qty == 1)]
+  L[, `:=`(Decoy = NULL, Contam = NULL)]
+  attr(L, "spectronaut_fdr_table") <- est
+  L
+}
+
+fdr_load_opendia <- function(file_prec, file_pg, file_fasta) {
+  hdr <- names(data.table::fread(file_prec, nrows = 0L))
+  id_cols <- c("precursor_id", "sequence", "unmodified_sequence", "charge", "proteins", "genes")
+  run_cols <- setdiff(hdr, id_cols)
+  dt <- data.table::fread(file_prec, colClasses = list(character = c("sequence", "unmodified_sequence", "proteins", "genes"),
+                                                       integer = "charge", numeric = run_cols))
+  fa <- readLines(file_fasta); hh <- fa[startsWith(fa, ">")]
+  con <- sub("^>(\\S+).*", "\\1", hh[!grepl("^>(sp|tr)\\|", hh)]); rm(fa, hh)
+  pl <- strsplit(dt$proteins, ";", fixed = TRUE)
+  flagged <- vapply(pl, function(z) any(z %in% con), logical(1)) | grepl(";", dt$proteins, fixed = TRUE)
+  rm(pl)
+  dt <- dt[!flagged]
+  dt[, Precursor.Id := paste0(sequence, charge)]
+  L <- data.table::melt(dt[, c("Precursor.Id", "proteins", run_cols), with = FALSE],
+                        id.vars = c("Precursor.Id", "proteins"), variable.name = "Run",
+                        value.name = "qty", variable.factor = FALSE, na.rm = TRUE)
+  data.table::setnames(L, "proteins", "Protein.Group")
+  L[, Run := fdr_clean_run(Run)]
+  pg <- data.table::fread(file_pg, select = c("protein_group", "run", "run_q_value", "global_q_value", "decoy"))
+  pg <- pg[decoy == FALSE]
+  pg[, `:=`(Run = fdr_clean_run(run), decoy = NULL, run = NULL)]
+  data.table::setnames(pg, "protein_group", "Protein.Group")
+  pg <- unique(pg, by = c("Run", "Protein.Group"))
+  L <- merge(L, pg, by = c("Run", "Protein.Group"), all.x = TRUE, sort = FALSE)
+  attr(L, "pg_match_share") <- mean(!is.na(L$run_q_value))
+  L
+}
+
+# --- settings grid --------------------------------------------------------------
+# Each setting: software, axis, threshold (x-axis value), and a function giving the
+# row filter. `default` reproduces the filtering of the main analysis.
+fdr_make_settings <- function(software, diann_loose = FALSE, spectronaut_fdr = NULL) {
+  S <- list()
+  add <- function(sw, axis, thr, label, f, default = FALSE, harmonized = FALSE, x = thr)
+    S[[length(S) + 1L]] <<- list(software = sw, axis = axis, threshold = thr, x = x, label = label,
+                                  filter = f, default = default, harmonized = harmonized)
+  if (software == "DIA-NN") {
+    add("DIA-NN", "default", 0.01, "Default (Q, Global.Q, Global.PG.Q <= 1%)",
+        function(L) L$Q.Value <= 0.01 & L$Global.Q.Value <= 0.01 & L$Global.PG.Q.Value <= 0.01,
+        default = TRUE, harmonized = TRUE)
+    tt <- c(5e-4, 1e-3, 2.5e-3, 5e-3, if (diann_loose) c(0.02, 0.05, 0.1, 0.2, 0.5))   # q <= 1e-4 leaves no precursors
+    for (t in tt) {
+      local({ t <- t
+        add("DIA-NN", "False transfers (Q.Value, PG.Q.Value)", t, paste0("Q, PG.Q <= ", t),
+            function(L) L$Q.Value <= t & L$PG.Q.Value <= t & L$Global.Q.Value <= 0.01 & L$Global.PG.Q.Value <= 0.01) })
+    }
+    tg <- c(5e-4, 1e-3, 2.5e-3, 5e-3, 0.01, 0.02, 0.05, if (diann_loose) c(0.1, 0.2, 0.5))
+    for (t in tg) {
+      local({ t <- t
+        add("DIA-NN", "Global FDR (Lib.Q.Value, Lib.PG.Q.Value)", t, paste0("Lib.Q, Lib.PG.Q <= ", t),
+            function(L) L$Q.Value <= 0.01 & L$Lib.Q.Value <= t & L$Lib.PG.Q.Value <= t) })
+    }
+  } else if (software == "MaxDIA") {
+    add("MaxDIA", "default", 1, "Default (no Q-value filter)", function(L) rep(TRUE, nrow(L)), default = TRUE)
+    for (t in c(1e-3, 5e-3, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5)) {
+      local({ t <- t
+        add("MaxDIA", "Q-value", t, paste0("Q-value <= ", t), function(L) !is.na(L$Q) & L$Q <= t,
+            harmonized = isTRUE(all.equal(t, 0.01))) })
+    }
+  } else if (software == "Spectronaut") {
+    est <- spectronaut_fdr
+    add("Spectronaut", "default", 1, "Default (no score filter)", function(L) rep(TRUE, nrow(L)), default = TRUE,
+        x = est$est_fdr[est$threshold == -Inf])
+    ths <- c(20, 10, 5, 0, -5, -10, -20)
+    harm <- min(est$threshold[est$est_fdr <= 0.01 & is.finite(est$threshold)])   # most permissive cutoff with decoy-estimated FDR <= 1%
+    for (th in ths) {
+      local({ th <- th
+        add("Spectronaut", "Cscore (decoy-estimated FDR)", th, paste0("Cscore >= ", th),
+            function(L) !is.na(L$Cscore) & L$Cscore >= th, harmonized = isTRUE(th == harm),
+            x = est$est_fdr[est$threshold == th]) })
+    }
+  } else if (software == "OpenDIA") {
+    add("OpenDIA", "default", 1, "Default (matrix as exported)", function(L) rep(TRUE, nrow(L)), default = TRUE)
+    for (t in c(5e-4, 1e-3, 5e-3, 0.01, 0.02, 0.05, 0.1)) {
+      local({ t <- t
+        add("OpenDIA", "Protein-group run q-value", t, paste0("run q <= ", t),
+            function(L) !is.na(L$run_q_value) & L$run_q_value <= t, harmonized = isTRUE(all.equal(t, 0.01))) })
+      local({ t <- t
+        add("OpenDIA", "Protein-group global q-value", t, paste0("global q <= ", t),
+            function(L) !is.na(L$global_q_value) & L$global_q_value <= t) })
+    }
+  }
+  S
+}
+
+# --- one setting: filter -> detection -> log2/normalize -> MaxLFQ -> metrics ----------
+fdr_run_setting <- function(L, setting, ann, de_contrast = c("KO_cDDP_6h", "CTRL_cDDP_6h")) {
+  # zero / non-finite intensities mean 'not quantified' (as in section 2)
+  keep <- setting$filter(L) & is.finite(L$qty) & L$qty > 0 & L$Run != fdr_excluded_run
+  keep[is.na(keep)] <- FALSE
+  d <- L[keep]
+  n_obs_after_filter <- nrow(d)
+  # duplicate precursor-run rows: keep the best row (same priorities as section 2:
+  # Spectronaut = lowest PEP then highest Cscore; MaxDIA = lowest PEP then lowest Q-value)
+  if (anyDuplicated(d, by = c("Run", "Precursor.Id"))) {
+    if ("Cscore" %in% names(d)) {
+      data.table::setorderv(d, c("Run", "Precursor.Id", "PEP", "Cscore"), order = c(1L, 1L, 1L, -1L), na.last = TRUE)
+    } else {
+      data.table::setorderv(d, intersect(c("Run", "Precursor.Id", "PEP", "Q"), names(d)), na.last = TRUE)
+    }
+    d <- unique(d, by = c("Run", "Precursor.Id"))
+  }
+  if ("drop_flag" %in% names(d)) d <- d[!(drop_flag | floor_flag)]
+  runs <- sort(unique(ann$Run[ann$Run != fdr_excluded_run]))
+  stopifnot(length(runs) == 83L)
+  ids <- unique(d$Precursor.Id)
+  ri <- match(d$Precursor.Id, ids); ci <- match(d$Run, runs)
+  ok <- !is.na(ci); ri <- ri[ok]; ci <- ci[ok]; qty <- d$qty[ok]
+  gcol <- if (!is.null(setting$group_col)) setting$group_col else "Protein.Group"
+  pg_of <- d[[gcol]][match(ids, d$Precursor.Id)]
+  mat <- matrix(NA_real_, length(ids), length(runs), dimnames = list(ids, runs))
+  mat[cbind(ri, ci)] <- qty
+  rm(d)
+  # detection filter: >= 2/3 of the samples of ANY condition (as in section 9)
+  cond <- ann$condition[match(runs, ann$Run)]
+  keep_det <- rep(FALSE, nrow(mat))
+  for (idx in split(seq_along(cond), cond)) {
+    keep_det <- keep_det | rowSums(!is.na(mat[, idx, drop = FALSE])) >= ceiling(length(idx) * 2 / 3)
+  }
+  mat <- mat[keep_det, , drop = FALSE]; pg_of <- pg_of[keep_det]
+  if (nrow(mat) < 100L) {   # filter too strict: nothing left to quantify
+    na_metrics <- data.frame(
+      software = setting$software, axis = setting$axis, label = setting$label,
+      threshold = setting$threshold, x = setting$x, default = setting$default, harmonized = setting$harmonized,
+      n_obs = n_obs_after_filter, n_precursors = nrow(mat), n_proteins = 0L, protein_completeness = NA_real_,
+      n_complete_proteins = NA_integer_, median_within_sd = NA_real_, n_tested = 0L, n_sig_ko_ctrl_6h = NA_integer_,
+      jun_auc = NA_real_, stringsAsFactors = FALSE)
+    return(list(metrics = na_metrics, da = data.frame(Protein = character(), logFC = numeric(), adjP = numeric()),
+                protein_matrix_dim = c(0L, 0L), prot = NULL))
+  }
+  lg <- log2(mat); rm(mat)
+  # median-of-ratios normalisation (msqrob2::nfLogMedianOfRatios equivalent)
+  ref <- rowMeans(lg, na.rm = TRUE)
+  nf <- matrixStats::colMedians(lg - ref, na.rm = TRUE)
+  lg <- sweep(lg, 2, nf, "-")
+  # MaxLFQ (iq, same algorithm as the main aggregation)
+  # MaxLFQ (iq::fast_MaxLFQ, same algorithm as the iq::maxLFQ used in the main aggregation).
+  # Input: finite log2 values, grouped by protein.
+  ii <- which(is.finite(lg), arr.ind = TRUE)
+  ii <- ii[order(match(pg_of[ii[, 1]], unique(pg_of)), ii[, 2]), , drop = FALSE]
+  utils::capture.output(
+    prot <- iq::fast_MaxLFQ(list(protein_list = pg_of[ii[, 1]], sample_list = colnames(lg)[ii[, 2]],
+                                 id = rownames(lg)[ii[, 1]], quant = lg[ii]))$estimate)
+  prot[!is.finite(prot)] <- NA_real_
+  n_prec <- nrow(lg); rm(lg, ii)
+  # ---- benchmarks on the 68 retained runs ----
+  runs68 <- runs[!grepl("^Group4_", runs)]
+  P <- prot[, runs68, drop = FALSE]
+  a68 <- ann[match(runs68, ann$Run), ]
+  fin <- is.finite(P)
+  # within condition x batch pooled SD
+  grp <- split(seq_along(runs68), paste(a68$condition, a68$Batch))
+  ss <- 0; df <- 0
+  for (idx in grp) if (length(idx) >= 2) {
+    n <- rowSums(fin[, idx, drop = FALSE]); v <- matrixStats::rowVars(P[, idx, drop = FALSE], na.rm = TRUE)
+    w <- ifelse(n >= 2, n - 1, 0); v[is.na(v)] <- 0
+    ss <- ss + w * v; df <- df + w
+  }
+  sd_pooled <- sqrt(ss / df); sd_pooled[df == 0] <- NA
+  # differential abundance (limma, robust EB): KO vs CTRL cisplatin 6 h, batch-adjusted
+  cnd <- factor(a68$condition); bt <- factor(a68$Batch)
+  X <- stats::model.matrix(~ 0 + cnd + bt); colnames(X) <- sub("^cnd", "", colnames(X))
+  keep_p <- rowSums(fin) >= 4
+  cm <- limma::makeContrasts(contrasts = paste0(de_contrast[1], " - ", de_contrast[2]), levels = X)
+  fit <- suppressWarnings(suppressMessages({
+    f0 <- limma::lmFit(P[keep_p, , drop = FALSE], X)
+    limma::eBayes(limma::contrasts.fit(f0, cm), robust = TRUE)
+  }))
+  tt <- limma::topTable(fit, number = Inf, sort.by = "none", adjust.method = "BH")
+  da <- data.frame(Protein = rownames(tt), logFC = tt$logFC, adjP = tt$adj.P.Val, stringsAsFactors = FALSE)
+  # JUN KO vs CTRL (untreated/cDDP, no JNK inhibitor): AUC with lower abundance = KO
+  jun_auc <- NA_real_
+  if ("P05412" %in% rownames(P)) {
+    e <- a68$treatment != "JNK_IN_8" & a68$treatment != "JNK_IN_8_cDDP" & is.finite(P["P05412", ])
+    if (sum(e & a68$genotype == "KO") >= 2 && sum(e & a68$genotype == "CTRL") >= 2) {
+      sc <- -P["P05412", e]; y <- a68$genotype[e] == "KO"
+      r <- rank(sc); n1 <- sum(y); n0 <- sum(!y)
+      jun_auc <- (sum(r[y]) - n1 * (n1 + 1) / 2) / (n1 * n0)
+    }
+  }
+  list(metrics = data.frame(
+         software = setting$software, axis = setting$axis, label = setting$label,
+         threshold = setting$threshold, x = setting$x, default = setting$default, harmonized = setting$harmonized,
+         n_obs = n_obs_after_filter, n_precursors = n_prec, n_proteins = sum(rowSums(fin) > 0),
+         protein_completeness = 100 * mean(fin), n_complete_proteins = sum(rowSums(fin) == ncol(fin)),
+         median_within_sd = stats::median(sd_pooled, na.rm = TRUE),
+         n_tested = nrow(tt), n_sig_ko_ctrl_6h = sum(tt$adj.P.Val < 0.05, na.rm = TRUE),
+         jun_auc = jun_auc, stringsAsFactors = FALSE),
+       da = da, protein_matrix_dim = dim(P), prot = prot)
+}
+
+# ------------------------------------------------------------
+# Driver: incremental sweep, one cached result file per setting
+# ------------------------------------------------------------
+fdr_dir <- file.path(cache_dir, "fdr_sensitivity_5sw")
+dir.create(fdr_dir, showWarnings = FALSE, recursive = TRUE)
+dir.create("Outputs_5software/fdr_sensitivity", showWarnings = FALSE, recursive = TRUE)
+
+so_dir <- file.path(base_dir, "Search_outputs")
+fdr_files <- list(
+  diann       = file.path(so_dir, "DIANN/Team2_DIA-NN_identification_results/Team2_DIA-NN_report.parquet"),
+  # OPTIONAL: DIA-NN report generated with a 50% precursor FDR filter (see text).
+  # If this file exists the DIA-NN sweep is extended to thresholds above 1%.
+  diann_loose = file.path(so_dir, "DIANN/Team2_DIA-NN_qvalue50/Team2_DIA-NN_report.parquet"),
+  maxdia      = file.path(cache_dir, "maxdia_selected_typed.rds"),
+  spectronaut = file.path(so_dir, "Spectronaut/FilteredCleaned_Spectronaut_Report.RDS"),
+  opendia     = file.path(so_dir, "OpenDIA/precursor_matrix.tsv"),
+  opendia_pg  = file.path(so_dir, "OpenDIA/protein_groups.tsv"),
+  opendia_fa  = file.path(so_dir, "OpenDIA/database.fasta")
+)
+use_loose <- file.exists(fdr_files$diann_loose)
+message("DIA-NN loose (50% precursor FDR) report available: ", use_loose)
+
+fdr_software <- c("DIA-NN", "MaxDIA", "OpenDIA", "Spectronaut")   # AlphaDIA exports no scores
+fdr_key <- c("DIA-NN" = "DIANN", MaxDIA = "MaxDIA", OpenDIA = "OpenDIA", Spectronaut = "Spectronaut")
+
+fdr_loader <- function(sw) {
+  switch(sw,
+    "DIA-NN"    = fdr_load_diann(if (use_loose) fdr_files$diann_loose else fdr_files$diann),
+    MaxDIA      = fdr_load_maxdia(fdr_files$maxdia),
+    OpenDIA     = fdr_load_opendia(fdr_files$opendia, fdr_files$opendia_pg, fdr_files$opendia_fa),
+    Spectronaut = fdr_load_spectronaut(fdr_files$spectronaut))
+}
+
+setting_id <- function(s) sprintf("%s__%s__%s", gsub("[^A-Za-z0-9]+", "_", s$software),
+                                  gsub("[^A-Za-z0-9]+", "_", s$axis), formatC(s$threshold, format = "e", digits = 3))
+setting_file <- function(s) file.path(fdr_dir, paste0(setting_id(s), ".rds"))
+est_file <- file.path(fdr_dir, "spectronaut_fdr_table.rds")
+
+# Validation: the unfiltered-by-sweep default setting must reproduce the protein
+# matrix of the main analysis (qf_<software>_filtered_final.rds)
+validate_default <- function(prot, sw) {
+  main <- SummarizedExperiment::assay(readRDS(file.path(cache_dir, paste0("qf_", fdr_key[[sw]], "_filtered_final.rds")))[["proteins"]])
+  ov <- intersect(rownames(main), rownames(prot))
+  c(n_main = nrow(main), n_sweep = nrow(prot), n_shared = length(ov),
+    cor = cor(as.vector(main[ov, ]), as.vector(prot[ov, colnames(main)]), use = "complete.obs"),
+    max_abs_diff = max(abs(main[ov, ] - prot[ov, colnames(main)]), na.rm = TRUE))
+}
+
+for (sw in fdr_software) {
+  message("\n==== FDR sweep: ", sw, " ====")
+  est <- if (sw == "Spectronaut" && file.exists(est_file)) readRDS(est_file) else NULL
+  L <- NULL
+  if (sw == "Spectronaut" && is.null(est)) {
+    L <- fdr_loader(sw); est <- attr(L, "spectronaut_fdr_table"); saveRDS(est, est_file)
+  }
+  S <- fdr_make_settings(sw, diann_loose = use_loose, spectronaut_fdr = est)
+  todo <- Filter(function(s) !file.exists(setting_file(s)), S)
+  message(length(S) - length(todo), " of ", length(S), " settings cached; ", length(todo), " to compute")
+  if (!length(todo)) next
+  if (is.null(L)) L <- fdr_loader(sw)
+  if (sw == "MaxDIA") {
+    saveRDS(data.frame(software = "MaxDIA", observations = sum(!is.na(L$qty)),
+                       share_q_le_1pct = mean(L$Q[!is.na(L$qty)] <= 0.01, na.rm = TRUE)),
+            file.path(fdr_dir, "context_MaxDIA.rds"))
+  }
+  runs <- sort(unique(L$Run)); stopifnot(length(runs) == 84L)
+  ann <- fdr_sample_annotation(runs)
+  for (s in todo) {
+    t0 <- Sys.time()
+    res <- fdr_run_setting(L, s, ann)
+    res$metrics$id <- setting_id(s)
+    res$validation <- if (isTRUE(s$default)) validate_default(res$prot, sw) else NULL
+    res$prot <- NULL
+    saveRDS(res, setting_file(s))
+    message(sprintf("  %-45s %6.1fs", s$label, as.numeric(difftime(Sys.time(), t0, units = "secs"))))
+  }
+  rm(L); invisible(gc(verbose = FALSE))
+}
+
+# ---- combine all cached settings -------------------------------------------------------
+all_settings <- unlist(lapply(fdr_software, function(sw) {
+  est <- if (sw == "Spectronaut") readRDS(est_file) else NULL
+  fdr_make_settings(sw, diann_loose = use_loose, spectronaut_fdr = est)
+}), recursive = FALSE)
+res_list <- lapply(all_settings, function(s) readRDS(setting_file(s)))
+fdr_summary <- list(
+  metrics    = dplyr::bind_rows(lapply(res_list, `[[`, "metrics")),
+  da         = setNames(lapply(res_list, `[[`, "da"), vapply(res_list, function(r) r$metrics$id, "")),
+  validation = dplyr::bind_rows(lapply(res_list, function(r) if (!is.null(r$validation))
+                 data.frame(software = r$metrics$software, t(r$validation)))),
+  spectronaut_fdr = readRDS(est_file),
+  maxdia_context  = if (file.exists(file.path(fdr_dir, "context_MaxDIA.rds"))) readRDS(file.path(fdr_dir, "context_MaxDIA.rds")),
+  diann_loose = use_loose)
+saveRDS(fdr_summary, file.path(fdr_dir, "fdr_sweep_summary.rds"))
+write.csv(fdr_summary$metrics, "Outputs_5software/fdr_sensitivity/fdr_sweep_metrics.csv", row.names = FALSE)
+
+cat("\nValidation of the default setting against the main analysis (protein matrices):\n")
+print(fdr_summary$validation, row.names = FALSE)
+cat("\nSettings evaluated:", nrow(fdr_summary$metrics), "\n")
+```
+
+# Protein-inference mode of AlphaDIA
+
+**Rationale.** The protein groups of the pipelines are not defined in the same way. The AlphaDIA export contains many protein groups that share accessions with other groups (for example `A;B`, `A` and `A;C` occurring side by side), which is not the case for DIA-NN, MaxDIA and OpenDIA; the protein-inference mode of AlphaDIA may therefore not have been appropriate, and AlphaDIA's "maximum parsimony" is not equivalent to the inference algorithms of the other tools. Overlapping groups inflate protein numbers because the same evidence can be counted in several groups. The AlphaDIA settings used for the present export are not available to this analysis, and the precursor table of AlphaDIA contains a single protein-group label per precursor but no list of all proteins a peptide maps to, so AlphaDIA's own inference cannot be recomputed. Two analyses are therefore carried out:
+
+1. **Structure of the protein groups** of all five tools, as reported by the software and as analysed (rows of the final protein assay): the share of groups with more than one accession, the share of groups that share an accession with another group, and the number of groups per unique accession.
+2. **Sensitivity of the AlphaDIA benchmarks to the protein inference.** The AlphaDIA precursors are re-aggregated (same detection filter, median-of-ratios normalisation, MaxLFQ and benchmarks as in the FDR sweep) under four definitions of the protein group: (i) as exported, which reproduces the main analysis; (ii) only precursors whose exported group contains a single accession, the criterion that was applied to MaxDIA and OpenDIA in the main report; (iii) only precursors whose group shares no accession with another group (a strict, conservative criterion that removes whole protein families); (iv) only precursors whose peptide sequence is unique to one gene in an in-silico tryptic digest of the FASTA file (Trypsin/P, up to two missed cleavages, with and without the initiator methionine), the criterion of the DIA-NN `Proteotypic` flag, with the protein group defined by the reviewed accession of that gene. Variant (iv) assumes that the FASTA file of the OpenDIA search (UniProt human plus contaminants) is the database that was used for AlphaDIA; this should be confirmed.
+
+```{r alphadia_inference_compute, message=TRUE, warning=FALSE, eval=run_analysis}
+suppressPackageStartupMessages({library(data.table); library(dplyr)})
+# The engine functions (fdr_run_setting, fdr_sample_annotation, ...) and the cache helpers
+# (fdr_dir, setting_file, validate_default) are defined in chunk 'fdr_sweep_compute',
+# which must therefore run before this chunk.
+stopifnot(exists("fdr_run_setting"), exists("setting_file"))
+# ============================================================
+# AlphaDIA protein-inference sensitivity: loader, FASTA mapping, settings
+# (uses fdr_run_setting() / fdr_sample_annotation() of the FDR sweep)
+# ============================================================
+
+# --- structure of a set of protein-group identifiers (';'-separated accessions) -----------
+fdr_group_structure <- function(groups) {
+  g <- unique(groups[!is.na(groups) & nzchar(groups)])
+  mem <- strsplit(g, ";", fixed = TRUE); n <- lengths(mem)
+  acc <- unlist(mem); tab <- table(acc); shared <- names(tab)[tab > 1L]
+  has_shared <- vapply(mem, function(z) any(z %in% shared), logical(1))
+  data.frame(n_groups = length(g), n_unique_accessions = length(tab),
+             groups_per_accession = length(g) / length(tab),
+             share_multi_protein_groups = mean(n > 1L),
+             share_groups_sharing_accession = mean(has_shared),
+             max_group_size = max(n), stringsAsFactors = FALSE)
+}
+
+# --- in-silico digestion of a FASTA: peptide -> gene / accession mapping -------------------
+# Trypsin/P (cleaves after every K/R), up to `max_missed` missed cleavages, with and without
+# the initiator methionine. Only peptides in `peptides` are kept. A peptide is "unique" when
+# all proteins containing it belong to one gene (GN=; accession if no GN), the criterion
+# of DIA-NN's Proteotypic flag. Contaminant entries duplicating an sp/tr accession are dropped.
+fdr_fasta_unique_map <- function(fasta_file, peptides, max_missed = 2L) {
+  fa <- readLines(fasta_file)
+  is_h <- startsWith(fa, ">")
+  hdr <- fa[is_h]
+  seqs <- vapply(split(fa[!is_h], cumsum(is_h)[!is_h]), paste, "", collapse = "")
+  stopifnot(length(seqs) == length(hdr))
+  sptr <- grepl("^>(sp|tr)\\|", hdr)
+  acc <- ifelse(sptr, sub("^>(sp|tr)\\|([^|]+)\\|.*", "\\2", hdr), sub("^>(\\S+).*", "\\1", hdr))
+  reviewed <- grepl("^>sp\\|", hdr)
+  gene <- ifelse(grepl(" GN=", hdr, fixed = TRUE), sub(".* GN=(\\S+).*", "\\1", hdr), sub("-[0-9]+$", "", acc))
+  keep <- sptr | !(acc %in% acc[sptr])
+  prot <- data.table::data.table(p = which(keep), acc = acc[keep], gene = gene[keep], reviewed = reviewed[keep],
+                                 seq = seqs[keep])
+  digest <- function(sq) {
+    fr <- strsplit(sq, "(?<=[KR])", perl = TRUE)
+    f <- data.table::data.table(p = rep(seq_along(fr), lengths(fr)), frag = unlist(fr))
+    f[, i := seq_len(.N), by = p]
+    out <- list(f[, .(p, i, pep = frag)])
+    cur <- f[, .(p, i, pep = frag)]
+    for (k in seq_len(max_missed)) {
+      nxt <- f[, .(p, i, nf = data.table::shift(frag, -k)), by = p][, .(p, i, nf)]
+      cur <- merge(cur, nxt[, .(p, i, nf)], by = c("p", "i"), sort = FALSE)
+      cur <- cur[!is.na(nf)]
+      cur[, pep := paste0(pep, nf)][, nf := NULL]
+      out[[length(out) + 1L]] <- cur
+    }
+    data.table::rbindlist(out)
+  }
+  n_obs_max <- max(nchar(peptides)); n_obs_min <- min(nchar(peptides))
+  d1 <- digest(prot$seq)
+  d1[, prot_row := p]
+  startsM <- which(startsWith(prot$seq, "M"))
+  d2 <- digest(substring(prot$seq[startsM], 2L))[i == 1L]
+  d2[, prot_row := startsM[p]]
+  pep <- data.table::rbindlist(list(d1[, .(prot_row, pep)], d2[, .(prot_row, pep)]))
+  rm(d1, d2)
+  pep <- pep[nchar(pep) >= n_obs_min & nchar(pep) <= n_obs_max & pep %chin% peptides]
+  pep[, `:=`(gene = prot$gene[prot_row], acc = prot$acc[prot_row], reviewed = prot$reviewed[prot_row])]
+  data.table::setorder(pep, pep, -reviewed, acc)
+  res <- pep[, .(n_proteins = data.table::uniqueN(acc), n_genes = data.table::uniqueN(gene),
+                 gene = gene[1L], rep_acc = acc[1L]), by = pep]
+  data.table::setnames(res, "pep", "Stripped.Sequence")
+  res
+}
+
+# --- AlphaDIA loader: long table plus protein-inference variants ----------------------------
+fdr_load_alphadia <- function(file, fasta_file) {
+  hdr <- names(data.table::fread(file, nrows = 0L))
+  run_cols <- grep("^(20260331|Group[1-4])_", hdr, value = TRUE)
+  stopifnot(length(run_cols) == 84L)
+  id_cols <- c("precursor.mod_seq_charge_hash", "precursor.sequence", "pg.name")
+  dt <- data.table::fread(file, select = c(id_cols, run_cols),
+                          colClasses = list(character = c(id_cols, run_cols)))
+  for (j in run_cols) data.table::set(dt, j = j, value = suppressWarnings(as.numeric(dt[[j]])))
+  data.table::setnames(dt, id_cols, c("Precursor.Id", "Stripped.Sequence", "Protein.Group"))
+  # overlap of protein groups: a group is "overlapping" if one of its accessions also occurs in another group
+  g <- unique(dt$Protein.Group); mem <- strsplit(g, ";", fixed = TRUE)
+  tab <- table(unlist(mem)); shared <- names(tab)[tab > 1L]
+  g_overlap <- vapply(mem, function(z) any(z %in% shared), logical(1))
+  dt[, nonoverlap := !g_overlap[match(Protein.Group, g)]]
+  map <- fdr_fasta_unique_map(fasta_file, unique(dt$Stripped.Sequence))
+  dt[, fasta_pg := map$rep_acc[match(Stripped.Sequence, map$Stripped.Sequence)]]
+  ok <- map$n_genes[match(dt$Stripped.Sequence, map$Stripped.Sequence)]
+  dt[, fasta_pg := ifelse(!is.na(ok) & ok == 1L, fasta_pg, NA_character_)]
+  mapping <- data.frame(n_precursors = nrow(dt),
+                        share_unmapped_to_fasta = mean(is.na(ok)),
+                        share_shared_between_genes = mean(!is.na(ok) & ok > 1L),
+                        share_unique = mean(!is.na(ok) & ok == 1L))
+  L <- data.table::melt(dt, id.vars = c("Precursor.Id", "Stripped.Sequence", "Protein.Group", "nonoverlap", "fasta_pg"),
+                        measure.vars = run_cols, variable.name = "Run", value.name = "qty",
+                        variable.factor = FALSE, na.rm = TRUE)
+  L[, Run := fdr_clean_run(Run)]
+  attr(L, "fasta_mapping") <- mapping
+  L
+}
+
+fdr_make_inference_settings <- function() {
+  S <- list()
+  add <- function(label, f, gcol = "Protein.Group", default = FALSE)
+    S[[length(S) + 1L]] <<- list(software = "AlphaDIA", axis = "Protein inference", threshold = length(S) + 1,
+                                 x = length(S) + 1, label = label, filter = f, default = default,
+                                 harmonized = FALSE, group_col = gcol)
+  add("As exported (main analysis)", function(L) rep(TRUE, nrow(L)), default = TRUE)
+  add("Single-accession groups only", function(L) !grepl(";", L$Protein.Group, fixed = TRUE))
+  add("Non-overlapping groups only", function(L) L$nonoverlap)
+  add("FASTA-unique peptides (one gene)", function(L) !is.na(L$fasta_pg), gcol = "fasta_pg")
+  S
+}
+
+fdr_key <- c(fdr_key, AlphaDIA = "AlphaDIA")
+alpha_files <- list(prec = file.path(so_dir, "AlphaDIA/precursor.matrix.tsv"),
+                    fasta = fdr_files$opendia_fa)
+stopifnot(file.exists(alpha_files$prec), file.exists(alpha_files$fasta))
+
+S_alpha <- fdr_make_inference_settings()
+# A cached setting is recomputed if it lacks the protein identifiers (needed for the UpSet plot)
+has_ids <- function(s) file.exists(setting_file(s)) && !is.null(readRDS(setting_file(s))$protein_ids)
+todo <- Filter(function(s) !has_ids(s), S_alpha)
+message(length(S_alpha) - length(todo), " of ", length(S_alpha), " AlphaDIA inference settings cached; ",
+        length(todo), " to compute")
+if (length(todo)) {
+  L <- fdr_load_alphadia(alpha_files$prec, alpha_files$fasta)
+  mapping <- attr(L, "fasta_mapping")
+  runs <- sort(unique(L$Run)); stopifnot(length(runs) == 84L)
+  ann <- fdr_sample_annotation(runs)
+  for (s in todo) {
+    t0 <- Sys.time()
+    res <- fdr_run_setting(L, s, ann)
+    res$metrics$id <- setting_id(s)
+    res$structure <- cbind(label = s$label, fdr_group_structure(rownames(res$prot)))
+    res$mapping <- mapping
+    res$validation <- if (isTRUE(s$default)) validate_default(res$prot, "AlphaDIA") else NULL
+    res$protein_ids <- rownames(res$prot)
+    res$prot <- NULL
+    saveRDS(res, setting_file(s))
+    message(sprintf("  %-40s %6.1fs", s$label, as.numeric(difftime(Sys.time(), t0, units = "secs"))))
+  }
+  rm(L); invisible(gc(verbose = FALSE))
+}
+```
+
+```{r protein_group_structure_compute, message=TRUE, warning=FALSE, eval=run_analysis}
+# Protein groups of the final protein assay of each tool (rows of qf_<software>_filtered_final.rds)
+protein_sets_file <- file.path(fdr_dir, "protein_sets_analysed.rds")
+if (!file.exists(protein_sets_file)) {
+  saveRDS(lapply(c(AlphaDIA = "AlphaDIA", "DIA-NN" = "DIANN", MaxDIA = "MaxDIA", OpenDIA = "OpenDIA", Spectronaut = "Spectronaut"),
+                 function(k) rownames(readRDS(file.path(cache_dir, paste0("qf_", k, "_filtered_final.rds")))[["proteins"]])),
+          protein_sets_file)
+}
+
+# Structure of the protein groups of every tool: as reported by the software
+# (protein-group table of each export) and as analysed (rows of the final protein assay).
+pg_struct_file <- file.path(fdr_dir, "protein_group_structure.rds")
+if (!file.exists(pg_struct_file)) {
+  reported <- list(
+    AlphaDIA = fread(file.path(so_dir, "AlphaDIA/pg.matrix.tsv"), select = 1)[[1]],
+    "DIA-NN" = fread(file.path(so_dir, "DIANN/Team2_DIA-NN_identification_results/Team2_DIA-NN_report.pg_matrix.tsv"), select = 1)[[1]],
+    MaxDIA = {
+      mq <- fread(file.path(so_dir, "MaxQuant/Team4_MaxDIA_proteinGroups.txt"),
+                  select = c("Protein IDs", "Reverse", "Potential contaminant"))
+      mq[(is.na(Reverse) | Reverse != "+") & (is.na(`Potential contaminant`) | `Potential contaminant` != "+")][["Protein IDs"]]
+    },
+    OpenDIA = fread(file.path(so_dir, "OpenDIA/protein_group_matrix.tsv"), select = 1)[[1]])
+  sp <- readRDS(fdr_files$spectronaut)
+  reported$Spectronaut <- unique(sp$PG.ProteinGroups[!sp$EG.IsDecoy]); rm(sp); invisible(gc(verbose = FALSE))
+  analysed <- lapply(c(AlphaDIA = "AlphaDIA", "DIA-NN" = "DIANN", MaxDIA = "MaxDIA", OpenDIA = "OpenDIA", Spectronaut = "Spectronaut"),
+                     function(k) rownames(readRDS(file.path(cache_dir, paste0("qf_", k, "_filtered_final.rds")))[["proteins"]]))
+  size_cat <- function(g) {
+    n <- lengths(strsplit(unique(g), ";", fixed = TRUE))
+    table(cut(n, c(0, 1, 2, 5, 10, Inf), labels = c("1", "2", "3-5", "6-10", ">10")))
+  }
+  mk <- function(lst, stage) dplyr::bind_rows(lapply(names(lst), function(sw)
+    cbind(software = sw, stage = stage, fdr_group_structure(lst[[sw]]),
+          as.data.frame(t(setNames(as.integer(size_cat(lst[[sw]])), paste0("size_", c("1", "2", "3-5", "6-10", ">10"))))))))
+  saveRDS(dplyr::bind_rows(mk(reported, "Reported by the software"), mk(analysed, "Analysed (final protein assay)")), pg_struct_file)
+}
+```
+
+
+# Results
+
+## FDR-filter sweep
+
+The first figure shows each benchmark as a function of the filter threshold (diamond: default of the main analysis; dashed line: 1%). The second figure compares the default with the harmonised ~1% setting. The third figure shows how stable the differential-abundance results are.
+
+```{r fdr_sweep_figures, fig.width=13, fig.height=11, message=FALSE, warning=FALSE}
+rm(list = setdiff(ls(), c(keep_globals, "cache_dir", "software_names")))
+invisible(gc(verbose = FALSE))
+suppressPackageStartupMessages({library(ggplot2); library(dplyr); library(tidyr)})
+
+summary_file <- file.path(cache_dir, "fdr_sensitivity_5sw", "fdr_sweep_summary.rds")
+if (!file.exists(summary_file)) {
+  message("FDR sweep results not found; run the 'fdr_sweep_compute' chunk first (run_analysis = TRUE).")
+} else {
+  fdr <- readRDS(summary_file)
+  M <- fdr$metrics; DA <- fdr$da
+  sw_levels <- c("DIA-NN", "MaxDIA", "OpenDIA", "Spectronaut")
+  sw_cols <- c("DIA-NN" = "#E69F00", MaxDIA = "#CC79A7", OpenDIA = "#D55E00", Spectronaut = "#009E73")
+  M$software <- factor(M$software, levels = sw_levels)
+
+  metric_labels <- c(
+    n_proteins = "Protein groups quantified",
+    protein_completeness = "Protein completeness (%)",
+    median_within_sd = "Median within-condition SD (log2)",
+    n_sig_ko_ctrl_6h = "Significant proteins\nKO vs CTRL 6 h (BH 5%)",
+    jun_auc = "JUN AUC (KO vs CTRL)")
+  x_lab <- "Filter threshold (q-value; Spectronaut: decoy-estimated FDR), log10 scale"
+
+  to_long <- function(df, cols, labels) {
+    df |> tidyr::pivot_longer(dplyr::all_of(cols), names_to = "metric", values_to = "value") |>
+      dplyr::mutate(metric = factor(labels[metric], levels = unname(labels)))
+  }
+
+  sweep_plot <- function(long) {
+    ggplot(long, aes(x, value, colour = axis, group = axis)) +
+      geom_vline(xintercept = 0.01, linetype = "dashed", colour = "grey65") +
+      geom_line(data = ~ dplyr::filter(.x, axis != "default"), linewidth = 0.5) +
+      geom_point(data = ~ dplyr::filter(.x, axis != "default"), size = 1.6) +
+      geom_point(data = ~ dplyr::filter(.x, axis == "default"), shape = 18, size = 3.8) +
+      facet_grid(metric ~ software, scales = "free", switch = "y") +
+      scale_x_log10(breaks = scales::breaks_log(n = 4), labels = function(x) format(x, scientific = FALSE, drop0trailing = TRUE),
+                    guide = guide_axis(check.overlap = TRUE)) +
+      scale_colour_manual(values = c(
+        "default" = "black",
+        "False transfers (Q.Value, PG.Q.Value)" = "#0072B2",
+        "Global FDR (Lib.Q.Value, Lib.PG.Q.Value)" = "#E69F00",
+        "Q-value" = "#CC79A7", "Cscore (decoy-estimated FDR)" = "#009E73",
+        "Protein-group run q-value" = "#D55E00", "Protein-group global q-value" = "#56B4E9"),
+        name = "Filter varied (diamond = default of the main analysis)") +
+      labs(x = x_lab, y = NULL) +
+      theme_bw(base_size = 11) +
+      theme(strip.placement = "outside", strip.background = element_blank(),
+            strip.text.y.left = element_text(angle = 0), strip.text.x = element_text(face = "bold"),
+            legend.position = "bottom", panel.grid.minor = element_blank(),
+            axis.text.x = element_text(size = 8)) +
+      guides(colour = guide_legend(nrow = 3, title.position = "top")) +
+      theme(legend.text = element_text(size = 8), legend.title = element_text(size = 9))
+  }
+
+  # ---- Figure A: benchmark metrics as a function of the software FDR filter ----
+  p_fdr_sweep <- sweep_plot(to_long(M, names(metric_labels), metric_labels))
+  print(p_fdr_sweep)
+
+  # ---- Figure B: default (main analysis) vs harmonised ~1% filter --------------
+  B <- dplyr::bind_rows(
+    M |> dplyr::filter(default) |> dplyr::mutate(setting = "Default\n(main analysis)"),
+    M |> dplyr::filter(harmonized) |> dplyr::mutate(setting = "Harmonised\n~1% filter")) |>
+    dplyr::mutate(setting = factor(setting, levels = c("Default\n(main analysis)", "Harmonised\n~1% filter")))
+  p_fdr_harmonised <- ggplot(to_long(B, names(metric_labels), metric_labels),
+                             aes(setting, value, colour = software, group = software)) +
+    geom_line(linewidth = 0.6) + geom_point(size = 2.8) +
+    facet_wrap(~ metric, scales = "free_y", ncol = 3) +
+    scale_colour_manual(values = sw_cols, name = NULL) +
+    labs(x = NULL, y = NULL) + theme_bw(base_size = 11) +
+    theme(strip.background = element_blank(), strip.text = element_text(face = "bold"),
+          legend.position = "bottom", panel.grid.minor = element_blank())
+  print(p_fdr_harmonised)
+
+  # ---- Figure C: stability of the differential-abundance results -----------------
+  ccc_fun <- function(x, y) {
+    ok <- is.finite(x) & is.finite(y); x <- x[ok]; y <- y[ok]
+    if (length(x) < 20) return(NA_real_)
+    2 * cov(x, y) / (var(x) + var(y) + (mean(x) - mean(y))^2)
+  }
+  def_ids <- setNames(M$id[M$default], as.character(M$software[M$default]))
+  stab <- dplyr::bind_rows(lapply(seq_len(nrow(M)), function(i) {
+    s <- as.character(M$software[i]); d <- DA[[M$id[i]]]; own <- DA[[def_ids[[s]]]]
+    sig <- d$Protein[!is.na(d$adjP) & d$adjP < 0.05]; sig0 <- own$Protein[!is.na(own$adjP) & own$adjP < 0.05]
+    u <- length(union(sig, sig0))
+    cc <- vapply(setdiff(names(def_ids), s), function(o) {
+      b <- DA[[def_ids[[o]]]]; m <- merge(d[, c("Protein", "logFC")], b[, c("Protein", "logFC")], by = "Protein")
+      ccc_fun(m$logFC.x, m$logFC.y) }, numeric(1))
+    data.frame(id = M$id[i], jaccard_vs_own_default = if (u) length(intersect(sig, sig0)) / u else NA_real_,
+               mean_ccc_vs_other_defaults = mean(cc, na.rm = TRUE))
+  }))
+  MS <- dplyr::left_join(M, stab, by = "id")
+  stab_labels <- c(jaccard_vs_own_default = "Overlap of significant proteins\nwith own default (Jaccard)",
+                   mean_ccc_vs_other_defaults = "Mean CCC of log2FC vs the\nother tools' default (KO vs CTRL 6 h)")
+  p_fdr_stability <- sweep_plot(to_long(MS, names(stab_labels), stab_labels))
+  print(p_fdr_stability)
+
+  # ---- Table: effective FDR of the delivered input --------------------------------
+  cat("\n\nSpectronaut: decoy-estimated FDR (decoys / targets among precursor-run rows) at Cscore cut-offs\n\n")
+  print(knitr::kable(fdr$spectronaut_fdr, digits = 4, format = if (knitr::is_latex_output()) "latex" else "pipe"))
+  if (!is.null(fdr$maxdia_context)) {
+    cat("\n\nMaxDIA: share of quantified precursor-run observations with Q-value <= 1% in the input of the main analysis: ",
+        sprintf("%.1f%%", 100 * fdr$maxdia_context$share_q_le_1pct), "\n")
+  }
+  cat("\n\nValidation of the sweep engine (default setting vs main-analysis protein matrix)\n\n")
+  print(knitr::kable(fdr$validation, digits = 6, format = if (knitr::is_latex_output()) "latex" else "pipe"))
+
+  out_dir <- "Outputs_5software/fdr_sensitivity"
+  ggsave(file.path(out_dir, "p_fdr_sweep.pdf"), p_fdr_sweep, width = 13, height = 11, bg = "white", device = grDevices::cairo_pdf)
+  ggsave(file.path(out_dir, "p_fdr_harmonised.pdf"), p_fdr_harmonised, width = 10, height = 6, bg = "white", device = grDevices::cairo_pdf)
+  ggsave(file.path(out_dir, "p_fdr_stability.pdf"), p_fdr_stability, width = 13, height = 6, bg = "white", device = grDevices::cairo_pdf)
+  saveRDS(p_fdr_sweep, file.path(out_dir, "p_fdr_sweep.rds"))
+  saveRDS(p_fdr_harmonised, file.path(out_dir, "p_fdr_harmonised.rds"))
+  saveRDS(p_fdr_stability, file.path(out_dir, "p_fdr_stability.rds"))
+  write.csv(MS, file.path(out_dir, "fdr_sweep_metrics_with_stability.csv"), row.names = FALSE)
+
+  # Supplementary figures for the manuscript
+  dir.create("Manuscript_5software", showWarnings = FALSE)
+  ggsave("Manuscript_5software/Supp_Figure_FDR_sensitivity_sweep.pdf", p_fdr_sweep, width = 13, height = 11, bg = "white", device = grDevices::cairo_pdf)
+  ggsave("Manuscript_5software/Supp_Figure_FDR_sensitivity_harmonised.pdf", p_fdr_harmonised, width = 10, height = 6, bg = "white", device = grDevices::cairo_pdf)
+  ggsave("Manuscript_5software/Supp_Figure_FDR_sensitivity_stability.pdf", p_fdr_stability, width = 13, height = 6, bg = "white", device = grDevices::cairo_pdf)
+}
+```
+
+*[Interpretation pending: the sweep results must be described once the full report has been knitted. Suggested points: (1) which benchmarks respond to the filter strength and which do not; (2) whether the ordering of the software changes between the default and the harmonised setting, which would show that the ordering reflects the filters and not the software; (3) which errors remain invisible (false transfers and global FDR of the delivered files cannot be verified in this design, only their influence on the benchmarks can be inspected).]*
+
+
+
+## Protein-inference mode of AlphaDIA
+
+The first figure shows the structure of the protein groups of the five tools (as reported by the software and as analysed). The second figure shows the distribution of the number of accessions per group in the analysed assays. The third figure compares the benchmarks of the four AlphaDIA protein-inference variants with the other tools (main analysis and harmonised ~1% filter).
+
+```{r alphadia_inference_figures, fig.width=11, fig.height=5, message=FALSE, warning=FALSE}
+rm(list = setdiff(ls(), c(keep_globals, "cache_dir", "software_names")))
+invisible(gc(verbose = FALSE))
+suppressPackageStartupMessages({library(ggplot2); library(dplyr); library(tidyr)})
+
+fdr_dir <- file.path(cache_dir, "fdr_sensitivity_5sw")
+al_files <- list.files(fdr_dir, "^AlphaDIA__Protein_inference__", full.names = TRUE)
+ps_file <- file.path(fdr_dir, "protein_group_structure.rds")
+sm_file <- file.path(fdr_dir, "fdr_sweep_summary.rds")
+if (length(al_files) < 4L || !file.exists(ps_file) || !file.exists(sm_file)) {
+  message("AlphaDIA protein-inference results not found; run the compute chunks first (run_analysis = TRUE).")
+} else {
+  sw_cols <- c(AlphaDIA = "#0072B2", "DIA-NN" = "#E69F00", MaxDIA = "#CC79A7", OpenDIA = "#D55E00", Spectronaut = "#009E73")
+  sw_levels <- names(sw_cols)
+
+  # ---- Figure A: protein-group structure of every tool -------------------------------
+  PS <- readRDS(ps_file) |>
+    mutate(software = factor(software, levels = sw_levels),
+           stage = factor(stage, levels = c("Reported by the software", "Analysed (final protein assay)")))
+  PL <- PS |>
+    transmute(software, stage,
+              `Share of groups with\nmore than one accession (%)` = 100 * share_multi_protein_groups,
+              `Share of groups sharing an\naccession with another group (%)` = 100 * share_groups_sharing_accession,
+              `Protein groups per\nunique accession` = groups_per_accession) |>
+    pivot_longer(-c(software, stage), names_to = "metric", values_to = "value") |>
+    mutate(metric = factor(metric, levels = unique(metric)))
+  p_pg_structure <- ggplot(PL, aes(software, value, fill = stage)) +
+    geom_col(position = position_dodge(width = 0.75), width = 0.7) +
+    facet_wrap(~ metric, scales = "free_y", nrow = 1) +
+    scale_fill_manual(values = c("grey70", "grey25"), name = NULL) +
+    labs(x = NULL, y = NULL) +
+    theme_bw(base_size = 11) +
+    theme(strip.background = element_blank(), strip.text = element_text(face = "bold"),
+          legend.position = "bottom", panel.grid.minor = element_blank(),
+          axis.text.x = element_text(angle = 30, hjust = 1))
+  print(p_pg_structure)
+
+  SZ <- PS |> filter(stage == "Analysed (final protein assay)") |>
+    select(software, starts_with("size_")) |>
+    pivot_longer(-software, names_to = "size", names_prefix = "size_", values_to = "n") |>
+    mutate(size = factor(size, levels = c("1", "2", "3-5", "6-10", ">10"))) |>
+    group_by(software) |> mutate(share = 100 * n / sum(n)) |> ungroup()
+  p_pg_sizes <- ggplot(SZ, aes(software, share, fill = size)) +
+    geom_col(width = 0.7) +
+    scale_fill_brewer(palette = "Blues", name = "Accessions\nper group") +
+    labs(x = NULL, y = "Protein groups in the final assay (%)") +
+    theme_bw(base_size = 11) +
+    theme(panel.grid.minor = element_blank(), axis.text.x = element_text(angle = 30, hjust = 1))
+  print(p_pg_sizes)
+
+  # ---- Figure B: AlphaDIA protein-inference variants next to the other tools ------------
+  AL <- bind_rows(lapply(al_files, function(f) { r <- readRDS(f)
+    cbind(r$metrics, r$structure[, c("n_unique_accessions", "share_multi_protein_groups")]) })) |>
+    arrange(threshold)
+  SM <- readRDS(sm_file)$metrics
+  mk_row <- function(df, sw_name, row_label, row_kind) df |>
+    transmute(software = sw_name, label = row_label, kind = row_kind,
+              n_proteins, protein_completeness, median_within_sd, n_sig_ko_ctrl_6h, jun_auc)
+  oth <- bind_rows(lapply(c("DIA-NN", "MaxDIA", "OpenDIA", "Spectronaut"), function(sw) bind_rows(
+    mk_row(SM |> filter(software == sw, default), sw, paste0(sw, " (main analysis)"), "Other tool, main analysis"),
+    mk_row(SM |> filter(software == sw, harmonized), sw, paste0(sw, " (harmonised ~1%)"), "Other tool, harmonised ~1% filter"))))
+  alp <- mk_row(AL, "AlphaDIA", paste0("AlphaDIA: ", AL$label), "AlphaDIA protein-inference variant")
+  B <- bind_rows(alp, oth)
+  B$label <- factor(B$label, levels = rev(unique(B$label)))
+  B$kind <- factor(B$kind, levels = c("AlphaDIA protein-inference variant", "Other tool, main analysis", "Other tool, harmonised ~1% filter"))
+  BL <- B |> pivot_longer(c(n_proteins, protein_completeness, median_within_sd, n_sig_ko_ctrl_6h, jun_auc),
+                          names_to = "metric", values_to = "value") |>
+    mutate(metric = factor(metric, levels = c("n_proteins", "protein_completeness", "median_within_sd", "n_sig_ko_ctrl_6h", "jun_auc"),
+                           labels = c("Protein groups\nquantified", "Protein\ncompleteness (%)", "Median within-\ncondition SD (log2)",
+                                      "Significant proteins\nKO vs CTRL 6 h", "JUN AUC")))
+  p_alpha_inference <- ggplot(BL, aes(value, label, colour = software, shape = kind)) +
+    geom_point(size = 3) +
+    facet_grid(. ~ metric, scales = "free_x") +
+    scale_colour_manual(values = sw_cols, name = NULL) +
+    scale_shape_manual(values = c(16, 18, 1), name = NULL) +
+    labs(x = NULL, y = NULL) +
+    theme_bw(base_size = 11) +
+    theme(strip.background = element_blank(), strip.text = element_text(face = "bold", size = 9),
+          panel.grid.minor = element_blank(), legend.position = "bottom", axis.text.x = element_text(size = 8)) +
+    guides(colour = guide_legend(nrow = 1), shape = guide_legend(nrow = 3))
+  print(p_alpha_inference)
+
+  cat("\n\nAlphaDIA protein-inference variants (68 retained runs for the benchmarks)\n\n")
+  tab <- AL |> transmute(Variant = label, `Precursors` = n_precursors, `Protein groups` = n_proteins,
+                         `Unique accessions` = n_unique_accessions,
+                         `Groups with >1 accession (%)` = 100 * share_multi_protein_groups,
+                         `Completeness (%)` = protein_completeness, `Median SD` = median_within_sd,
+                         `Significant (KO vs CTRL 6 h)` = n_sig_ko_ctrl_6h, `JUN AUC` = jun_auc)
+  print(knitr::kable(tab, digits = c(0, 0, 0, 0, 1, 1, 3, 0, 3), format = if (knitr::is_latex_output()) "latex" else "pipe", booktabs = knitr::is_latex_output()))
+  mp <- readRDS(al_files[1])$mapping
+  cat(sprintf("\n\nFASTA mapping of the AlphaDIA precursors: %.1f%% of the precursors map to a peptide of exactly one gene, %.1f%% to peptides shared between genes, %.1f%% could not be mapped.\n",
+              100 * mp$share_unique, 100 * mp$share_shared_between_genes, 100 * mp$share_unmapped_to_fasta))
+
+  out_dir <- "Outputs_5software/fdr_sensitivity"
+  ggsave(file.path(out_dir, "p_pg_structure.pdf"), p_pg_structure, width = 11, height = 4.5, bg = "white", device = grDevices::cairo_pdf)
+  ggsave(file.path(out_dir, "p_pg_sizes.pdf"), p_pg_sizes, width = 6, height = 4.5, bg = "white", device = grDevices::cairo_pdf)
+  ggsave(file.path(out_dir, "p_alpha_inference.pdf"), p_alpha_inference, width = 13, height = 5.5, bg = "white", device = grDevices::cairo_pdf)
+  saveRDS(p_pg_structure, file.path(out_dir, "p_pg_structure.rds")); saveRDS(p_pg_sizes, file.path(out_dir, "p_pg_sizes.rds"))
+  saveRDS(p_alpha_inference, file.path(out_dir, "p_alpha_inference.rds"))
+  write.csv(AL, file.path(out_dir, "alphadia_inference_metrics.csv"), row.names = FALSE)
+  dir.create("Manuscript_5software", showWarnings = FALSE)
+  ggsave("Manuscript_5software/Supp_Figure_protein_group_structure.pdf", p_pg_structure, width = 11, height = 4.5, bg = "white", device = grDevices::cairo_pdf)
+  ggsave("Manuscript_5software/Supp_Figure_AlphaDIA_protein_inference.pdf", p_alpha_inference, width = 13, height = 5.5, bg = "white", device = grDevices::cairo_pdf)
+}
+```
+
+*[Interpretation pending: the results of the AlphaDIA analysis must be described after the full report has been knitted; the discussion below contains a draft with the numbers inserted automatically.]*
+
+### Harmonised protein inference: protein identification
+
+The protein-identification UpSet plot of the main report (exact protein-group identifiers, protein groups of the final assay) is shown twice. Panel A is the plot of the main report. Panel B repeats it after harmonising the protein inference, i.e. with every tool reduced to single-accession protein groups: AlphaDIA is restricted to precursors with a unique protein assignment (single-accession groups, re-aggregated), Spectronaut loses its few multi-accession groups, and DIA-NN, MaxDIA and OpenDIA are unchanged because their groups are already single accessions. The bar chart compares the numbers of protein groups before and after this harmonisation, and the table gives the overlap. Because identifiers are matched exactly, AlphaDIA groups such as `A;B` cannot match the single accession `A` of another tool, which lowers the overlap of AlphaDIA in panel A.
+
+```{r harmonised_inference_figures, fig.width=10, fig.height=11, message=FALSE, warning=FALSE}
+rm(list = setdiff(ls(), c(keep_globals, "cache_dir", "software_names")))
+invisible(gc(verbose = FALSE))
+suppressPackageStartupMessages({library(ggplot2); library(dplyr); library(tidyr)})
+
+fdr_dir <- file.path(cache_dir, "fdr_sensitivity_5sw")
+sets_file <- file.path(fdr_dir, "protein_sets_analysed.rds")
+al_single <- list.files(fdr_dir, "^AlphaDIA__Protein_inference__2", full.names = TRUE)
+al_fasta  <- list.files(fdr_dir, "^AlphaDIA__Protein_inference__4", full.names = TRUE)
+ok <- file.exists(sets_file) && length(al_single) == 1L && length(al_fasta) == 1L &&
+  !is.null(readRDS(al_single)$protein_ids)
+if (!ok) {
+  message("Protein sets / AlphaDIA protein identifiers not found; run the compute chunks first (run_analysis = TRUE).")
+} else {
+  sw_cols <- c(AlphaDIA = "#0072B2", "DIA-NN" = "#E69F00", MaxDIA = "#CC79A7", OpenDIA = "#D55E00", Spectronaut = "#009E73")
+  sets_main <- readRDS(sets_file)[names(sw_cols)]
+
+  # Harmonised protein inference: every tool is reduced to single-accession protein groups.
+  #  * AlphaDIA: precursors with a single-accession group, re-aggregated (variant 2 of the inference analysis)
+  #  * Spectronaut: multi-accession groups of the final assay removed (protein-level reduction)
+  #  * DIA-NN, MaxDIA, OpenDIA: unchanged (their groups are already single accessions)
+  sets_harm <- sets_main
+  sets_harm$AlphaDIA <- readRDS(al_single)$protein_ids
+  sets_harm$Spectronaut <- sets_main$Spectronaut[!grepl(";", sets_main$Spectronaut, fixed = TRUE)]
+  sets_harm_fasta <- sets_harm; sets_harm_fasta$AlphaDIA <- readRDS(al_fasta)$protein_ids
+
+  make_upset <- function(sets, title) {
+    all_ids <- unique(unlist(sets, use.names = FALSE))
+    pres <- data.frame(Protein = all_ids, check.names = FALSE)
+    for (s in names(sets)) pres[[s]] <- all_ids %in% sets[[s]]
+    ComplexUpset::upset(
+      pres, intersect = rev(names(sets)), sort_sets = FALSE, name = "groups", sort_intersections_by = "cardinality",
+      min_size = 1, width_ratio = 0.30,
+      matrix = ComplexUpset::intersection_matrix(
+        geom = geom_point(shape = 21, size = 4, stroke = 0.35),
+        segment = geom_segment(color = "black", linewidth = 0.5),
+        outline_color = list(active = "black", inactive = "grey80")),
+      queries = lapply(names(sets), function(s) ComplexUpset::upset_query(set = s, fill = unname(sw_cols[[s]]),
+                                                                          only_components = "intersections_matrix")),
+      set_sizes = ComplexUpset::upset_set_size(geom = geom_bar(fill = unname(sw_cols[rev(names(sets))]), width = 0.65)) +
+        scale_y_reverse(labels = function(x) ifelse(x == 0, "0", paste0(x / 1000, "k"))),
+      base_annotations = list("Shared proteins" = ComplexUpset::intersection_size(
+        mapping = aes(fill = "Intersection"), text = list(size = 2.6, angle = 90, hjust = -0.1, vjust = 0.5, color = "black")) +
+          scale_fill_manual(values = c(Intersection = "#D8D2C8"), guide = "none") +
+          scale_y_continuous(labels = scales::comma, expand = expansion(mult = c(0, 0.2)))),
+      stripes = ComplexUpset::upset_stripes(colors = c("white", "#F5F7FA"))) +
+      labs(title = title, y = "") +
+      theme_minimal(base_size = 11) +
+      theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(), plot.title = element_text(face = "bold"),
+            panel.grid.minor = element_blank(), plot.background = element_rect(fill = "white", color = NA))
+  }
+  p_upset_main <- make_upset(sets_main, "A   As analysed in the main report (AlphaDIA groups as exported)")
+  p_upset_harm <- make_upset(sets_harm, "B   Harmonised protein inference (AlphaDIA: unique assignment)")
+  p_upset_pair <- patchwork::wrap_plots(p_upset_main, p_upset_harm, ncol = 1)
+  print(p_upset_pair)
+
+  # ---- protein-group counts: as analysed vs harmonised ---------------------------------
+  shared_all <- function(s) length(Reduce(intersect, s))
+  cnt <- bind_rows(
+    tibble(software = names(sets_main), setting = "As analysed (main report)", n = lengths(sets_main)),
+    tibble(software = names(sets_harm), setting = "Harmonised protein inference", n = lengths(sets_harm))) |>
+    mutate(software = factor(software, levels = names(sw_cols)),
+           setting = factor(setting, levels = c("As analysed (main report)", "Harmonised protein inference")))
+  p_pg_counts <- ggplot(cnt, aes(software, n, fill = software, alpha = setting)) +
+    geom_col(position = position_dodge(width = 0.8), width = 0.75) +
+    geom_text(aes(label = scales::comma(n)), position = position_dodge(width = 0.8), vjust = -0.4, size = 3, show.legend = FALSE) +
+    scale_fill_manual(values = sw_cols, guide = "none") +
+    scale_alpha_manual(values = c(0.45, 1), name = NULL) +
+    scale_y_continuous(labels = scales::comma, expand = expansion(mult = c(0, 0.1))) +
+    labs(x = NULL, y = "Protein groups in the final assay") +
+    theme_bw(base_size = 11) + theme(panel.grid.minor = element_blank(), panel.grid.major.x = element_blank(),
+                                     legend.position = "bottom")
+  print(p_pg_counts)
+
+  tab <- bind_rows(
+    tibble(Setting = "As analysed (main report)", `Shared by all five` = shared_all(sets_main),
+           `Union` = length(unique(unlist(sets_main))), `AlphaDIA only` = sum(!sets_main$AlphaDIA %in% unlist(sets_main[-1]))),
+    tibble(Setting = "Harmonised (AlphaDIA single-accession)", `Shared by all five` = shared_all(sets_harm),
+           `Union` = length(unique(unlist(sets_harm))), `AlphaDIA only` = sum(!sets_harm$AlphaDIA %in% unlist(sets_harm[-1]))),
+    tibble(Setting = "Harmonised (AlphaDIA FASTA-unique)", `Shared by all five` = shared_all(sets_harm_fasta),
+           `Union` = length(unique(unlist(sets_harm_fasta))), `AlphaDIA only` = sum(!sets_harm_fasta$AlphaDIA %in% unlist(sets_harm_fasta[-1]))))
+  cat("\n\nOverlap of the protein groups across the five pipelines\n\n")
+  print(knitr::kable(tab, format.args = list(big.mark = ","), format = if (knitr::is_latex_output()) "latex" else "pipe", booktabs = knitr::is_latex_output()))
+  saveRDS(list(counts = cnt, overlap = tab), file.path(fdr_dir, "harmonised_inference_summary.rds"))
+
+  out_dir <- "Outputs_5software/fdr_sensitivity"
+  ggsave(file.path(out_dir, "p_upset_harmonised_inference.pdf"), p_upset_pair, width = 10, height = 11, bg = "white", device = grDevices::cairo_pdf)
+  ggsave(file.path(out_dir, "p_pg_counts_harmonised.pdf"), p_pg_counts, width = 8, height = 4.5, bg = "white", device = grDevices::cairo_pdf)
+  saveRDS(p_upset_pair, file.path(out_dir, "p_upset_harmonised_inference.rds"))
+  saveRDS(p_pg_counts, file.path(out_dir, "p_pg_counts_harmonised.rds"))
+  dir.create("Manuscript_5software", showWarnings = FALSE)
+  ggsave("Manuscript_5software/Supp_Figure_UpSet_harmonised_protein_inference.pdf", p_upset_pair, width = 10, height = 11, bg = "white", device = grDevices::cairo_pdf)
+  ggsave("Manuscript_5software/Supp_Figure_protein_counts_harmonised_inference.pdf", p_pg_counts, width = 8, height = 4.5, bg = "white", device = grDevices::cairo_pdf)
+}
+```
+
+*[Interpretation pending: the effect of harmonised protein inference on protein counts and overlap should be described after the full run; the discussion contains the key numbers.]*
+
+# Limitations and discussion
+
+```{r fdr_discussion_values, include=FALSE}
+# Numbers quoted in the text below are read from the cached sweep results, so the text
+# stays consistent with the figures. (NA appears if the sweep has not been run yet.)
+ms_file <- "Outputs_5software/fdr_sensitivity/fdr_sweep_metrics_with_stability.csv"
+sm_file <- file.path(cache_dir, "fdr_sensitivity_5sw", "fdr_sweep_summary.rds")
+MS <- if (file.exists(ms_file)) read.csv(ms_file) else NULL
+SM <- if (file.exists(sm_file)) readRDS(sm_file) else NULL
+
+pick <- function(sw, what, col) {
+  if (is.null(MS)) return(NA_real_)
+  i <- MS$software == sw & MS[[what]]
+  if (sum(i) != 1L) return(NA_real_)
+  MS[[col]][i]
+}
+at <- function(sw, axis_pat, thr, col) {
+  if (is.null(MS)) return(NA_real_)
+  i <- MS$software == sw & grepl(axis_pat, MS$axis) & abs(MS$threshold - thr) < 1e-12
+  if (sum(i) != 1L) return(NA_real_)
+  MS[[col]][i]
+}
+f0 <- function(x) formatC(x, format = "f", digits = 0, big.mark = ",")
+f1 <- function(x) formatC(x, format = "f", digits = 1)
+f2 <- function(x) formatC(x, format = "f", digits = 2)
+f3 <- function(x) formatC(x, format = "f", digits = 3)
+pct <- function(a, b) formatC(100 * (a - b) / b, format = "f", digits = 0)
+
+sp_tab <- if (!is.null(SM)) SM$spectronaut_fdr else NULL
+sp_fdr_unfiltered <- if (!is.null(sp_tab)) 100 * sp_tab$est_fdr[sp_tab$threshold == -Inf] else NA_real_
+sp_fdr_harm       <- if (!is.null(sp_tab)) 100 * sp_tab$est_fdr[sp_tab$threshold == -10] else NA_real_
+mx_share_q01      <- if (!is.null(SM$maxdia_context)) 100 * SM$maxdia_context$share_q_le_1pct else NA_real_
+
+# Harmonised-inference overlap numbers
+hs <- if (file.exists(file.path(cache_dir, "fdr_sensitivity_5sw", "harmonised_inference_summary.rds"))) readRDS(file.path(cache_dir, "fdr_sensitivity_5sw", "harmonised_inference_summary.rds")) else list(overlap = list(NA, c(NA, NA), NA, c(NA, NA)))
+
+# AlphaDIA protein-inference variants and protein-group structure of all tools
+al_files <- list.files(file.path(cache_dir, "fdr_sensitivity_5sw"), "^AlphaDIA__Protein_inference__", full.names = TRUE)
+AL <- if (length(al_files)) dplyr::arrange(dplyr::bind_rows(lapply(al_files, function(f) { r <- readRDS(f)
+  cbind(r$metrics, r$structure[, c("n_unique_accessions", "share_multi_protein_groups", "share_groups_sharing_accession", "max_group_size")]) })), threshold) else NULL
+PS <- if (file.exists(file.path(cache_dir, "fdr_sensitivity_5sw", "protein_group_structure.rds")))
+  readRDS(file.path(cache_dir, "fdr_sensitivity_5sw", "protein_group_structure.rds")) else NULL
+alv <- function(i, col) if (is.null(AL) || nrow(AL) < i) NA_real_ else AL[[col]][i]      # 1 exported, 2 single, 3 non-overlap, 4 FASTA
+psv <- function(sw, analysed, col) {
+  if (is.null(PS)) return(NA_real_)
+  i <- PS$software == sw & grepl(if (analysed) "^Analysed" else "^Reported", PS$stage)
+  if (sum(i) != 1L) NA_real_ else PS[[col]][i]
+}
+pc <- function(x) formatC(100 * x, format = "f", digits = 1)
+other_max <- if (is.null(MS)) NA_real_ else max(MS$n_proteins[MS$default & MS$software != "AlphaDIA"], na.rm = TRUE)
+
+# Default (main analysis) and harmonised ~1% settings
+d <- function(sw, col) pick(sw, "default", col)
+h <- function(sw, col) pick(sw, "harmonized", col)
+```
+
+## Limitations
+
+The sweep varies the q-values and scores that the software itself reports. It therefore shows how sensitive a benchmark is to the filter, but it cannot show whether any filter setting is correct: neither the effective FDR nor the false-transfer rate of any pipeline can be validated in this design, which would require two-species (entrapment-type) data. Several further limitations affect how the results should be read.
+
+- **The filters are not equivalent across software.** They act at different levels (precursor for DIA-NN, MaxDIA and Spectronaut; protein group for OpenDIA) and on different quantities (q-values, a classifier score, protein-group run-level and global q-values). The "harmonised ~1%" setting makes the pipelines more comparable, not equal. The Spectronaut x-axis is a decoy-estimated FDR at the level of precursor-run rows (decoys divided by targets), which is an approximation and not a q-value.
+- **Decoy information is uneven.** Decoys are available for Spectronaut (and, at protein-group level, for OpenDIA). The MaxDIA evidence table used here contains no decoys, so its FDR cannot be estimated and only its reported `Q-value` can be varied. DIA-NN reports contain no decoys either. AlphaDIA exports no scores in the files used and is excluded.
+- **Only tightening is possible from the exported reports.** The DIA-NN report contains only precursors with `Q.Value` $\le$ 1%, and the other exports are likewise limited to what was exported. `r if (isTRUE(SM$diann_loose)) "The DIA-NN grid was extended above 1% with a report generated at a 50% precursor FDR filter." else "The DIA-NN curve therefore ends at the default 1% for the false-transfer filter; extending it requires a DIA-NN run with the precursor FDR filter set to 50%, which has not been done yet."`
+- **AlphaDIA protein inference cannot be recomputed.** The AlphaDIA precursor table contains one protein-group label per precursor and no list of all proteins a peptide maps to, and the AlphaDIA configuration of the present export was not available. The alternative inference definitions used here are therefore approximations that are not equivalent to any AlphaDIA mode: unique-peptide restriction removes shared evidence (lower coverage), and the FASTA-based variant assumes that the FASTA file of the OpenDIA search is the database used for AlphaDIA. A re-run of AlphaDIA with a different protein-inference setting would be the proper test.
+- **Decoy-based estimates do not capture false transfers.** Identifications transferred between runs (match-between-runs or cross-run RT passes, the latter being used by OpenDIA) can be wrong even when the decoy-based FDR is low, and this is not measurable here.
+- **Statistical caveats.** Differential abundance in the sweep uses `limma` and not the `msqrob2` models of the main report. The JUN AUC rests on a small number of runs (the 68 retained runs without JNK-inhibitor samples) and fluctuates irregularly across thresholds for some pipelines, so small differences should not be interpreted. All results come from one data set and one run of each software, without replication.
+
+## Discussion
+
+**The delivered files differ in stringency.** In the main analysis the DIA-NN data were filtered at 1% (`Q.Value`, `Global.Q.Value`, `Global.PG.Q.Value`), whereas no score filter was applied to the Spectronaut and MaxDIA inputs and the OpenDIA matrix was used as exported. As far as can be judged from the files, the decoy-estimated FDR of the unfiltered Spectronaut rows is about `r f1(sp_fdr_unfiltered)`%, compared with about `r f1(sp_fdr_harm)`% at the most permissive `Cscore` cut-off that stays below 1% (`Cscore` $\ge$ -10), and only `r f1(mx_share_q01)`% of the quantified MaxDIA observations have a `Q-value` $\le$ 1%. The main-report comparison is therefore not a comparison at equal stringency, and the exports should be confirmed with whoever generated them.
+
+**Benchmarks respond to the filter, but not in the same way.** Stricter filtering reduces depth and completeness: for MaxDIA, applying `Q-value` $\le$ 1% reduces the number of quantified protein groups from `r f0(d("MaxDIA","n_proteins"))` to `r f0(h("MaxDIA","n_proteins"))` and protein completeness from `r f1(d("MaxDIA","protein_completeness"))`% to `r f1(h("MaxDIA","protein_completeness"))`%; for OpenDIA, run-level protein-group q-value $\le$ 1% reduces the protein groups from `r f0(d("OpenDIA","n_proteins"))` to `r f0(h("OpenDIA","n_proteins"))`. Variability and differential-abundance metrics move in different directions. The median within-condition SD falls for Spectronaut (`r f3(d("Spectronaut","median_within_sd"))` to `r f3(h("Spectronaut","median_within_sd"))` log2 units) but rises for MaxDIA (`r f3(d("MaxDIA","median_within_sd"))` to `r f3(h("MaxDIA","median_within_sd"))`), probably because fewer precursors support each protein, so a lower SD is not simply a marker of better quantification. The number of proteins significant for KO vs CTRL after 6 h of cisplatin rises for Spectronaut when the filter is tightened (`r f0(d("Spectronaut","n_sig_ko_ctrl_6h"))` to `r f0(h("Spectronaut","n_sig_ko_ctrl_6h"))`), is almost unaffected for OpenDIA (`r f0(d("OpenDIA","n_sig_ko_ctrl_6h"))` and `r f0(h("OpenDIA","n_sig_ko_ctrl_6h"))`), and stays very small for MaxDIA (`r f0(d("MaxDIA","n_sig_ko_ctrl_6h"))` and `r f0(h("MaxDIA","n_sig_ko_ctrl_6h"))`). The set of significant proteins itself is not stable: with the Spectronaut `Cscore` $\ge$ -10 filter it overlaps with the default set with a Jaccard index of only `r f2(h("Spectronaut","jaccard_vs_own_default"))`, and for MaxDIA at `Q-value` $\le$ 1% `r f2(h("MaxDIA","jaccard_vs_own_default"))`.
+
+**In DIA-NN, the false-transfer filter matters and the global-FDR filter hardly does.** Tightening `Q.Value` and `PG.Q.Value` from 1% to 0.05% reduces the protein groups from `r f0(d("DIA-NN","n_proteins"))` to `r f0(at("DIA-NN","transfers",5e-4,"n_proteins"))` (`r pct(at("DIA-NN","transfers",5e-4,"n_proteins"), d("DIA-NN","n_proteins"))`%) and the significant proteins from `r f0(d("DIA-NN","n_sig_ko_ctrl_6h"))` to `r f0(at("DIA-NN","transfers",5e-4,"n_sig_ko_ctrl_6h"))`, with a Jaccard overlap of `r f2(at("DIA-NN","transfers",5e-4,"jaccard_vs_own_default"))` to the default significant set. Varying `Lib.Q.Value` and `Lib.PG.Q.Value` from 0.05% to 5% changes the protein groups only from `r f0(at("DIA-NN","Global",5e-4,"n_proteins"))` to `r f0(at("DIA-NN","Global",5e-2,"n_proteins"))` and the number of significant proteins from `r f0(at("DIA-NN","Global",5e-4,"n_sig_ko_ctrl_6h"))` to `r f0(at("DIA-NN","Global",5e-2,"n_sig_ko_ctrl_6h"))`. For this data set the results are therefore more sensitive to the control of transfers between runs than to the global FDR. Removing precursors removes true as well as false identifications, so this sensitivity is compatible with false transfers affecting the results, but it does not demonstrate it.
+
+**Rankings of the software depend on the filter.** Some conclusions are stable and others are not. The ordering by number of significant proteins is the same at the default and the harmonised setting (DIA-NN `r f0(h("DIA-NN","n_sig_ko_ctrl_6h"))`, OpenDIA `r f0(h("OpenDIA","n_sig_ko_ctrl_6h"))`, Spectronaut `r f0(h("Spectronaut","n_sig_ko_ctrl_6h"))`, MaxDIA `r f0(h("MaxDIA","n_sig_ko_ctrl_6h"))` at the harmonised setting). By contrast, MaxDIA quantifies more protein groups than Spectronaut at the default (`r f0(d("MaxDIA","n_proteins"))` vs `r f0(d("Spectronaut","n_proteins"))`) but fewer at the harmonised setting (`r f0(h("MaxDIA","n_proteins"))` vs `r f0(h("Spectronaut","n_proteins"))`); MaxDIA has the second-highest protein completeness at the default (`r f1(d("MaxDIA","protein_completeness"))`%) but the lowest at the harmonised setting (`r f1(h("MaxDIA","protein_completeness"))`%, below OpenDIA at `r f1(h("OpenDIA","protein_completeness"))`%); and the JUN AUC of OpenDIA is higher than that of MaxDIA at the default (`r f2(d("OpenDIA","jun_auc"))` vs `r f2(d("MaxDIA","jun_auc"))`) but lower at the harmonised setting (`r f2(h("OpenDIA","jun_auc"))` vs `r f2(h("MaxDIA","jun_auc"))`). Differences between pipelines of this size can thus arise from the stringency of the delivered report and should not be read as differences in the performance of the software.
+
+**Protein inference differs between the tools and inflates the AlphaDIA protein numbers.** In the final assays, `r pc(psv("AlphaDIA", TRUE, "share_multi_protein_groups"))`% of the AlphaDIA protein groups contain more than one accession and `r pc(psv("AlphaDIA", TRUE, "share_groups_sharing_accession"))`% share an accession with at least one other group (up to `r f0(psv("AlphaDIA", TRUE, "max_group_size"))` accessions per group), whereas the groups of DIA-NN, MaxDIA and OpenDIA do not overlap and Spectronaut has only `r pc(psv("Spectronaut", TRUE, "share_multi_protein_groups"))`% multi-accession groups, none of them sharing an accession. The `r f0(alv(1, "n_proteins"))` AlphaDIA groups of the main analysis correspond to only `r f0(alv(1, "n_unique_accessions"))` unique accessions. Restricting AlphaDIA to precursors with a unique protein assignment reduces the number of protein groups to `r f0(alv(2, "n_proteins"))` (single-accession groups) or `r f0(alv(4, "n_proteins"))` (peptides unique to one gene in the FASTA digest), a reduction of `r pct(alv(2, "n_proteins"), alv(1, "n_proteins"))`%; the two independent definitions agree closely. The number of significant proteins for KO vs CTRL after 6 h of cisplatin falls from `r f0(alv(1, "n_sig_ko_ctrl_6h"))` to `r f0(alv(2, "n_sig_ko_ctrl_6h"))` and `r f0(alv(4, "n_sig_ko_ctrl_6h"))`, whereas protein completeness (`r f1(alv(1, "protein_completeness"))`% to `r f1(alv(2, "protein_completeness"))`%) and the JUN AUC (`r f3(alv(1, "jun_auc"))` to `r f3(alv(2, "jun_auc"))`) hardly change. With unique protein assignment AlphaDIA (`r f0(alv(2, "n_proteins"))` protein groups) no longer exceeds the other pipelines in the main analysis (up to `r f0(other_max)`), so the statement that AlphaDIA identifies the largest number of protein groups reflects its protein inference and not its sensitivity. In the UpSet comparison of the five tools, the number of protein groups shared by all five pipelines is unchanged by harmonising the protein inference (`r f0(hs$overlap[[2]][1])` and `r f0(hs$overlap[[2]][2])`), whereas the AlphaDIA-specific protein groups fall from `r f0(hs$overlap[[4]][1])` to `r f0(hs$overlap[[4]][2])` and the union of all protein groups from `r f0(hs$overlap[[3]][1])` to `r f0(hs$overlap[[3]][2])`; most of the AlphaDIA-only groups of the main analysis are therefore groups with shared or ambiguous accessions. The strict non-overlap criterion leaves only `r f0(alv(3, "n_proteins"))` groups; it removes whole protein families and is a lower bound. Protein counts and counts of significant proteins in the main report are therefore not comparable between AlphaDIA and the other tools until the protein inference is harmonised; AlphaDIA's maximum-parsimony option is not equivalent to the inference of the other tools, and AlphaDIA should be re-run with an appropriate inference mode.
+
+**What stays invisible.** Better values in these benchmarks (more proteins, higher completeness, more significant proteins) are not evidence of better software, because they can be produced by a more permissive effective FDR or by transferred identifications that no benchmark here can detect. Conversely, a stricter filter can improve apparent precision at the cost of sensitivity. The sweep shows which benchmarks are robust to the filter and which are not, but it does not tell which setting is closest to the truth. We therefore recommend (i) reporting the benchmarks at the default and at a harmonised filter, as in the supplementary figures, (ii) refraining from ranking the software, and (iii) assessing the false-transfer and effective FDR of each pipeline in a two-species entrapment experiment before drawing conclusions about their relative accuracy.
+
+*[Draft: numbers are inserted automatically from the cached sweep results; wording should be reviewed, and the DIA-NN statements updated once the 50% precursor-FDR report is available.]*
