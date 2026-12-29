@@ -18,7 +18,7 @@ The original four-pipeline analysis ([R Markdown](DIA_CapstoneProject2026.Rmd), 
 - [Repository structure](#repository-structure)
 - [Reproducing the analysis](#reproducing-the-analysis)
 - [Data availability](#data-availability)
-- [Citation and license](#citation-and-license)
+- [Citation](#citation)
 
 ## Experimental and computational workflow
 
@@ -218,8 +218,6 @@ Rscript MSProt2026Paper_E/nimaa_missingness_benchmark.R /path/to/input-root /pat
 
 The repository includes search guidelines, FASTA resources, the analysis code, publication figures and the recorded R environment. Raw mass spectrometry files, the primary software exports and the complete computational cache are not included. A public data accession or download location has not been specified in the available repository documentation.
 
-## Citation and license
+## Citation
 
-The earlier analysis report is titled *Comparative Evaluation of Four DIA Proteomics Pipelines - Capstone Project 2026*; the extended analysis is titled *Comparative Evaluation of Five DIA Proteomics Pipelines*. Both identify Mohieddin Jafari as author. The complete manuscript author list, publication status and DOI are not specified here. Until a formal manuscript citation is available, refer to the [project repository](https://github.com/jafarilab/MSProt2026Paper) and the relevant revision when referencing these materials.
-
-No root-level license is currently provided. Consult the repository maintainers regarding reuse and redistribution. Questions about the analysis can be directed to the maintainers through the repository's available contact channels.
+An earlier version of this work, benchmarking four DIA pipelines (AlphaDIA, DIA-NN, MaxDIA and Spectronaut), is available on bioRxiv. A new version of the manuscript with five software (adding OpenDIA) is coming soon.
