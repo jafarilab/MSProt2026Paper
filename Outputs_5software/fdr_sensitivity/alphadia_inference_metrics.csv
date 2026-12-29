@@ -1,0 +1,5 @@
+"software","axis","label","threshold","x","default","harmonized","n_obs","n_precursors","n_proteins","protein_completeness","n_complete_proteins","median_within_sd","n_tested","n_sig_ko_ctrl_6h","jun_auc","id","n_unique_accessions","share_multi_protein_groups"
+"AlphaDIA","Protein inference","As exported (main analysis)",1,1,TRUE,FALSE,14197966,203001,11331,96.4158710876461,8901,0.177355887506213,11329,1660,0.875661375661376,"AlphaDIA__Protein_inference__1.000e+00",10431,0.185597034683611
+"AlphaDIA","Protein inference","Single-accession groups only",2,2,FALSE,FALSE,13560528,194030,9228,97.4164308115964,7604,0.154858689750431,9226,1275,0.875661375661376,"AlphaDIA__Protein_inference__2.000e+00",9228,0
+"AlphaDIA","Protein inference","Non-overlapping groups only",3,3,FALSE,FALSE,9644114,138181,7026,97.0228227926525,5661,0.161112277239506,7025,882,0.882275132275132,"AlphaDIA__Protein_inference__3.000e+00",7108,0.00668943922573299
+"AlphaDIA","Protein inference","FASTA-unique peptides (one gene)",4,4,FALSE,FALSE,13614557,194782,9248,97.3754261652758,7623,0.154902921236575,9246,1285,0.874338624338624,"AlphaDIA__Protein_inference__4.000e+00",9248,0
