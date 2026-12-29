@@ -184,7 +184,7 @@ The five-pipeline R Markdown expects the following software-specific search outp
 | OpenDIA | `OpenDIA/precursor_matrix.tsv`, `protein_groups.tsv` and `database.fasta` |
 | Spectronaut | `Spectronaut/FilteredCleaned_Spectronaut_Report.RDS` |
 
-These inputs are not included in the repository. Obtain them separately before attempting execution.
+These inputs are not included in the repository. The deposited analysis outputs and parameter files are described under [Data availability](#data-availability).
 
 ### 4. Configure paths and execution mode
 
@@ -216,7 +216,9 @@ Rscript MSProt2026Paper_E/nimaa_missingness_benchmark.R /path/to/input-root /pat
 
 ## Data availability
 
-The repository includes search guidelines, FASTA resources, the analysis code, publication figures and the recorded R environment. Raw mass spectrometry files, the primary software exports and the complete computational cache are not included. A public data accession or download location has not been specified in the available repository documentation.
+The proteomics data analysis outputs and associated software parameter files generated in this study have been deposited in the ProteomeXchange Consortium via the PRIDE repository under the dataset identifier [PXD087288](https://doi.org/10.6019/PXD087288).
+
+This repository contains the search guidelines, FASTA resources, the analysis code, the final figures and the recorded R environment. Raw mass spectrometry files and the complete computational cache are not included here.
 
 ## Citation
 
