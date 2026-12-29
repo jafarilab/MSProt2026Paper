@@ -22,7 +22,11 @@ The original four-pipeline analysis ([R Markdown](DIA_CapstoneProject2026.Rmd), 
 
 ## Experimental and computational workflow
 
-The workflow overview is provided as [Figure 1 (PDF)](Manuscript_5software/Figure_1_Workflow.pdf). The five pipelines process a common dataset, followed by harmonization of software-specific precursor outputs and a shared downstream analysis in R:
+![Overview of the experimental and computational workflow for benchmarking five DIA proteomics pipelines](Fig1.png)
+
+**Figure 1.** Overview of the experimental and computational workflow for benchmarking five DIA proteomics pipelines ([PDF version](Manuscript_5software/Figure_1_Workflow.pdf)).
+
+The five pipelines process a common dataset, followed by harmonization of software-specific precursor outputs and a shared downstream analysis in R:
 
 1. Experimental design and DIA-MS acquisition (84 runs, five acquisition batches).
 2. Independent processing with AlphaDIA, DIA-NN, MaxDIA (MaxQuant), OpenDIA (OpenMS) and Spectronaut.
@@ -126,7 +130,7 @@ MSProt2026Paper/
 ├── DIA_CapstoneProject2026_files/                     # Report figure assets
 ├── MSProt2026Paper.Rproj                              # RStudio project
 ├── R_session_info.txt                                 # Recorded software environment
-├── Fig1.png                                           # Earlier four-pipeline workflow figure
+├── Fig1.png                                           # Workflow figure (PNG)
 ├── Archive.Rmd                                        # Archived analysis
 ├── Guideline/                                         # Protocols and FASTA resources
 ├── MSProt2026Paper_E/                                 # Separate NIMAA benchmark script
