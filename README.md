@@ -220,4 +220,8 @@ The repository includes search guidelines, FASTA resources, the analysis code, p
 
 ## Citation
 
-An earlier version of this work, benchmarking four DIA pipelines (AlphaDIA, DIA-NN, MaxDIA and Spectronaut), is available on bioRxiv. A new version of the manuscript with five software (adding OpenDIA) is coming soon.
+An earlier version of this work, benchmarking four DIA pipelines (AlphaDIA, DIA-NN, MaxDIA and Spectronaut), is available on bioRxiv:
+
+> Vadadokhau U, Choopanian P, Ramezani F, Shabanova A, Mago S, Cerullo A, Cheng G, Poluianova A, Hilska I, Wong HH, Koochakkhani S, Mikhailava N, Mansikkaviita J, Terävä I, Kumari M, Chen Y, Newman R, Aho N, Carpen O, Soliymani R, Tuomivaara ST, Müller TD, Wein S, Wilhelm M, Zubarev R, Varjosalo M, Jafari M. **[Beyond Identification Counts: Benchmarking Missingness, Quantitative Reliability, and Biological Inference Across Four DIA Proteomics Pipelines](https://doi.org/10.64898/2026.12.01.770178).** bioRxiv 2026.12.01.770178. doi: [10.64898/2026.12.01.770178](https://doi.org/10.64898/2026.12.01.770178)
+
+A new version of the manuscript with five software (adding OpenDIA) is coming soon.
