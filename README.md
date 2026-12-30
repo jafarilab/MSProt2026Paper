@@ -6,7 +6,7 @@ The central objective is to evaluate DIA pipelines not only by the number of ide
 
 **Start here:** [Five-pipeline analysis (R Markdown)](DIA_CapstoneProject2026_OpenDIA.Rmd) · [FDR and protein-inference sensitivity analysis](DIA_CapstoneProject2026_OpenDIA_VadimFeedback.Rmd) · [Final figures](Manuscript_5software/) · [R session information](R_session_info.txt)
 
-The original four-pipeline analysis ([R Markdown](DIA_CapstoneProject2026.Rmd), [PDF report](DIA_CapstoneProject2026.pdf), [figures](Manuscript/)) is kept for reference.
+The original four-pipeline analysis ([R Markdown](DIA_CapstoneProject2026.Rmd)) is kept for reference. The rendered report, figures and outputs of that version (matching the bioRxiv preprint) are available in the [v1.0.0 release](https://github.com/jafarilab/MSProt2026Paper/tree/v1.0.0).
 
 ## Contents
 
@@ -116,7 +116,7 @@ The final figures are provided in [Manuscript_5software/](Manuscript_5software/)
 | S7 | Protein-group structure and AlphaDIA protein inference | [PDF](Manuscript_5software/Supp_Figure_S7_Protein_inference.pdf) |
 | S8 | Harmonized protein inference | [PDF](Manuscript_5software/Supp_Figure_S8_Harmonised_protein_inference.pdf) |
 
-A [manifest](Manuscript_5software/supplementary_figure_manifest.csv) lists the exported supplementary figures. Additional outputs of the five-pipeline analysis (tables and serialized plot objects) are written to `Outputs_5software/`, including `Outputs_5software/fdr_sensitivity/`. The earlier four-pipeline outputs remain in [Outputs/](Outputs/).
+A [manifest](Manuscript_5software/supplementary_figure_manifest.csv) lists the exported supplementary figures. Intermediate outputs of the five-pipeline analysis (tables and serialized plot objects) are written locally to `Outputs_5software/` (including `Outputs_5software/fdr_sensitivity/`) and are not tracked in this repository; the final figures are in `Manuscript_5software/`.
 
 ## Repository structure
 
@@ -126,22 +126,15 @@ MSProt2026Paper/
 ├── DIA_CapstoneProject2026_OpenDIA.Rmd                # Main analysis, five pipelines
 ├── DIA_CapstoneProject2026_OpenDIA_VadimFeedback.Rmd  # Stand-alone FDR / protein-inference sensitivity analysis
 ├── DIA_CapstoneProject2026.Rmd                        # Original four-pipeline analysis
-├── DIA_CapstoneProject2026.pdf                        # Rendered four-pipeline report
-├── DIA_CapstoneProject2026.tex                        # Generated LaTeX
-├── DIA_CapstoneProject2026_files/                     # Report figure assets
 ├── MSProt2026Paper.Rproj                              # RStudio project
 ├── R_session_info.txt                                 # Recorded software environment
 ├── Fig1.png                                           # Workflow figure (PNG)
-├── Archive.Rmd                                        # Archived analysis
 ├── Guideline/                                         # Protocols and FASTA resources
-├── MSProt2026Paper_E/                                 # Separate NIMAA benchmark script
 ├── Manuscript_5software/                              # Final five-pipeline figures (main and supplementary)
-├── Outputs_5software/                                 # Five-pipeline tables and plot objects
-├── Manuscript/                                        # Earlier four-pipeline figures
-└── Outputs/                                           # Earlier four-pipeline outputs
+└── LICENSE, LICENSE-CC-BY-4.0.txt                     # Licenses
 ```
 
-The tree omits backup files and system metadata. See also the [general guideline](Guideline/generalGuideline.Rmd) and [standalone NIMAA script](MSProt2026Paper_E/nimaa_missingness_benchmark.R).
+Generated outputs, rendered reports and the figures of the earlier four-pipeline version are not tracked; they are available in the [v1.0.0 release](https://github.com/jafarilab/MSProt2026Paper/tree/v1.0.0). See also the [general guideline](Guideline/generalGuideline.Rmd).
 
 ## Reproducing the analysis
 
@@ -201,20 +194,6 @@ rmarkdown::render("DIA_CapstoneProject2026_OpenDIA.Rmd")
 
 **Reproducibility status:** the repository supports inspection of the recorded analysis and results, but a fresh clone is not sufficient for a verified end-to-end rerun, and the render command above is not a guarantee of successful execution.
 
-### 5. Standalone NIMAA benchmark
-
-The [NIMAA missingness benchmark](MSProt2026Paper_E/nimaa_missingness_benchmark.R) records NIMAA version 0.2.2 and expects a separate input directory containing:
-
-- `NIMAA_benchmark/matrices/primary_matrices.rds`
-- `NIMAA_benchmark/results/harmonized_samples.csv`
-- `NIMAA_peptide_benchmark/matrices/*_primary.rds`
-
-These inputs are not present in the repository. Once they are available, the script accepts the input root and an optional output directory:
-
-```bash
-Rscript MSProt2026Paper_E/nimaa_missingness_benchmark.R /path/to/input-root /path/to/results
-```
-
 ## Data availability
 
 The proteomics data analysis outputs and associated software parameter files generated in this study have been deposited in the ProteomeXchange Consortium via the PRIDE repository under the dataset identifier [PXD087288](https://doi.org/10.6019/PXD087288).
@@ -234,6 +213,6 @@ A new version of the manuscript with five software (adding OpenDIA) is coming so
 Copyright (c) 2026 JafariLab ([jafarilab on GitHub](https://github.com/jafarilab)).
 
 - **Code** (R Markdown files, R scripts and other source code) is licensed under the [GNU General Public License v3.0](LICENSE) (GPL-3.0).
-- **Figures, text and results** (the contents of `Manuscript/`, `Manuscript_5software/`, `Outputs/`, `Outputs_5software/` and the documentation) are licensed under [Creative Commons Attribution 4.0 International](LICENSE-CC-BY-4.0.txt) (CC BY 4.0). Please credit the authors and cite the work as described under [Citation](#citation).
+- **Figures, text and results** (the contents of `Manuscript_5software/` and the documentation) are licensed under [Creative Commons Attribution 4.0 International](LICENSE-CC-BY-4.0.txt) (CC BY 4.0). Please credit the authors and cite the work as described under [Citation](#citation).
 
 Third-party materials, such as the FASTA files in `Guideline/`, the raw data and the software outputs deposited in PRIDE, remain subject to their original terms.

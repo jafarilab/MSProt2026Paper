@@ -16,3 +16,16 @@ Coverletter_NatMet_presub.pdf
 
 # Generated outputs of the five-pipeline analysis (final figures are in Manuscript_5software/)
 Outputs_5software/
+
+# Files not kept in the repository (earlier version is in the v1.0.0 release)
+Outputs/
+Manuscript/
+DIA_CapstoneProject2026_files/
+DIA_CapstoneProject2026.pdf
+DIA_CapstoneProject2026.tex
+*.Rmd.bak
+Archive.Rmd
+
+# Intermediate supplementary panels (the numbered S1-S8 figures are kept)
+Manuscript_5software/Supp_Figure_*
+!Manuscript_5software/Supp_Figure_S[0-9]*
