@@ -12499,7 +12499,7 @@ p_interaction_time_patterns_68 <-  ggplot2::ggplot(
   ggplot2::labs(
     title = "Time-specific interaction patterns",
     x = NULL,
-    y = "Proportion of consensus proteins",
+    y = "Proportion of protein groups (%)",
     fill = NULL
   ) +
   ggplot2::theme_bw(base_size = 12) +
@@ -16259,6 +16259,7 @@ print(fig7)
 ```{r export_figure_8_temporal_68, eval=TRUE, message=FALSE, warning=FALSE, fig.width=8.5, fig.height=9, dev="cairo_pdf"}
 # rm(list = setdiff(ls(), c(keep_globals, "mainFigs_dir", "export_figure", "clean_panel", "have_inputs")))
 invisible(gc(verbose = FALSE))
+library(ggplot2); library(patchwork)
 software_order_68 <- c("AlphaDIA", "DIA-NN", "MaxDIA", "OpenDIA", "Spectronaut")
 if (have_inputs(file.path("Outputs_5software", c(
   "p_interaction_agreement_68.rds",
@@ -16295,7 +16296,7 @@ p8b <- p8b +
   labs(
     title = "Time-specific interaction",
     subtitle = NULL,
-    y = "Number of proteins", x = ""
+    y = "Proportion of protein groups (%)", x = ""
   ) +
   theme(axis.text.x = element_text(angle = 35, hjust = 1))
 
