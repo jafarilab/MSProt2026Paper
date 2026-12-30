@@ -19,6 +19,7 @@ The original four-pipeline analysis ([R Markdown](DIA_CapstoneProject2026.Rmd), 
 - [Reproducing the analysis](#reproducing-the-analysis)
 - [Data availability](#data-availability)
 - [Citation](#citation)
+- [License](#license)
 
 ## Experimental and computational workflow
 
@@ -227,3 +228,12 @@ An earlier version of this work, benchmarking four DIA pipelines (AlphaDIA, DIA-
 > Vadadokhau U, Choopanian P, Ramezani F, Shabanova A, Mago S, Cerullo A, Cheng G, Poluianova A, Hilska I, Wong HH, Koochakkhani S, Mikhailava N, Mansikkaviita J, Terävä I, Kumari M, Chen Y, Newman R, Aho N, Carpen O, Soliymani R, Tuomivaara ST, Müller TD, Wein S, Wilhelm M, Zubarev R, Varjosalo M, Jafari M. **[Beyond Identification Counts: Benchmarking Missingness, Quantitative Reliability, and Biological Inference Across Four DIA Proteomics Pipelines](https://doi.org/10.64898/2026.12.01.770178).** bioRxiv 2026.12.01.770178. doi: [10.64898/2026.12.01.770178](https://doi.org/10.64898/2026.12.01.770178)
 
 A new version of the manuscript with five software (adding OpenDIA) is coming soon.
+
+## License
+
+Copyright (c) 2026 JafariLab ([jafarilab on GitHub](https://github.com/jafarilab)).
+
+- **Code** (R Markdown files, R scripts and other source code) is licensed under the [GNU General Public License v3.0](LICENSE) (GPL-3.0).
+- **Figures, text and results** (the contents of `Manuscript/`, `Manuscript_5software/`, `Outputs/`, `Outputs_5software/` and the documentation) are licensed under [Creative Commons Attribution 4.0 International](LICENSE-CC-BY-4.0.txt) (CC BY 4.0). Please credit the authors and cite the work as described under [Citation](#citation).
+
+Third-party materials, such as the FASTA files in `Guideline/`, the raw data and the software outputs deposited in PRIDE, remain subject to their original terms.
