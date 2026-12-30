@@ -13,3 +13,6 @@ qf_models_83_backup.rds
 Coverletter_NatMet_presub.docx
 Coverletter_NatMet_presub.pdf
 .posit/assistant
+
+# Generated outputs of the five-pipeline analysis (final figures are in Manuscript_5software/)
+Outputs_5software/
