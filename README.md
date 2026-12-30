@@ -149,7 +149,7 @@ The final figures can be inspected without running R.
 
 ### 2. Configure the R environment
 
-Exact package versions of the earlier four-pipeline analysis are listed in [R_session_info.txt](R_session_info.txt); the five-pipeline analysis was run with R 4.6.0 and adds packages such as `arrow`, `iq`, `limma`, `ComplexUpset`, `pROC` and `patchwork`. The `packages` chunk of each R Markdown file lists the required packages (the sensitivity report checks them at the start). The following is a starting point, not a version-locked environment:
+The recorded environment of the five-pipeline analysis (R 4.6.0 on macOS, Apple silicon) with the exact package versions is listed in [R_session_info.txt](R_session_info.txt). Compared with the earlier four-pipeline analysis it adds packages such as `arrow`, `iq`, `limma`, `ComplexUpset`, `pROC` and `patchwork`. The `packages` chunk of each R Markdown file lists the required packages (the sensitivity report checks them at the start). The following is a starting point, not a version-locked environment:
 
 ```r
 install.packages(c(
