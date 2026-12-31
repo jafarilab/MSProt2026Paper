@@ -115,6 +115,8 @@ The final figures are provided in [Manuscript_5software/](Manuscript_5software/)
 | S6 | Sensitivity to software FDR filtering | [PDF](Manuscript_5software/Supp_Figure_S6_FDR_sensitivity.pdf) |
 | S7 | Protein-group structure and AlphaDIA protein inference | [PDF](Manuscript_5software/Supp_Figure_S7_Protein_inference.pdf) |
 | S8 | Harmonized protein inference | [PDF](Manuscript_5software/Supp_Figure_S8_Harmonised_protein_inference.pdf) |
+| S9 | Volcano plots of the 11 planned contrasts | [PDF](Manuscript_5software/Supp_Figure_S9_Volcano_11_contrasts.pdf) |
+| S10 | Cross-pipeline agreement (CCC) for the 11 contrasts | [PDF](Manuscript_5software/Supp_Figure_S10_Contrast_agreement_CCC.pdf) |
 
 A [manifest](Manuscript_5software/supplementary_figure_manifest.csv) lists the exported supplementary figures. Intermediate outputs of the five-pipeline analysis (tables and serialized plot objects) are written locally to `Outputs_5software/` (including `Outputs_5software/fdr_sensitivity/`) and are not tracked in this repository; the final figures are in `Manuscript_5software/`.
 

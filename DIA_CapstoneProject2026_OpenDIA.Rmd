@@ -16504,6 +16504,8 @@ Each supplementary figure has its own chunk, in the same way as the main figures
 | S6 | Sensitivity to software FDR filtering | A benchmark curves, B default vs harmonised ~1% filter, C stability of the DE results |
 | S7 | Protein-group structure and AlphaDIA protein inference | A structure of the protein groups, B accessions per group, C AlphaDIA inference variants |
 | S8 | Harmonised protein inference | A, B protein-identification UpSet plots (as analysed, harmonised), C protein-group counts |
+| S9 | Volcano plots of the 11 planned contrasts | log2 fold change vs adjusted P, all five pipelines |
+| S10 | Cross-pipeline agreement for the 11 contrasts | Lin's CCC of log2 fold changes for all pipeline pairs |
 
 ```{r supp_helpers, eval=TRUE, message=FALSE, warning=FALSE}
 rm(list = setdiff(ls(), c(keep_globals, "mainFigs_dir", "export_figure", "clean_panel", "have_inputs")))
@@ -16738,6 +16740,111 @@ tryCatch({
 }
 ```
 
+## Supplementary Figure S9: Volcano plots of all 11 planned contrasts
+
+```{r export_supp_figure_S9_volcano_contrasts, eval=TRUE, message=FALSE, warning=FALSE, fig.width=11, fig.height=13, dev="cairo_pdf"}
+rm(list = setdiff(ls(), c(keep_globals, "cache_dir", "mainFigs_dir", "export_figure", "clean_panel", "have_inputs", "tag_panels", "no_title")))
+invisible(gc(verbose = FALSE))
+library(ggplot2)
+if (have_inputs(file.path(cache_dir, "qf_models_68runs_5sw.rds"), "Supplementary Figure S9")) {
+tryCatch({
+# Volcano plots of all 11 planned contrasts in the five pipelines (68 retained runs)
+cache <- readRDS(file.path(cache_dir, "qf_models_68runs_5sw.rds"))
+contrasts_68 <- cache$planned_contrasts$Contrast
+sw_order <- c("AlphaDIA", "DIA-NN", "MaxDIA", "OpenDIA", "Spectronaut")
+volc <- dplyr::bind_rows(lapply(sw_order, function(sw) {
+  rd <- SummarizedExperiment::rowData(cache$qf_models[[sw]][["proteins"]])
+  dplyr::bind_rows(lapply(contrasts_68, function(cn) {
+    r <- as.data.frame(rd[[cn]])
+    data.frame(Software = sw, contrast = cn, logFC = r$logFC, adjP = r$adjPval)
+  }))
+})) |>
+  dplyr::filter(is.finite(logFC), is.finite(adjP)) |>
+  dplyr::mutate(Software = factor(Software, levels = sw_order),
+                contrast = factor(contrast, levels = contrasts_68),
+                class = dplyr::case_when(adjP < 0.05 & logFC > 0 ~ "Up",
+                                         adjP < 0.05 & logFC < 0 ~ "Down", TRUE ~ "Not significant"),
+                class = factor(class, levels = c("Down", "Not significant", "Up")),
+                nlp = pmin(-log10(adjP), 20))
+volc_n <- volc |> dplyr::count(Software, contrast, class) |>
+  tidyr::pivot_wider(names_from = class, values_from = n, values_fill = 0) |>
+  dplyr::mutate(label = paste0("\u2193 ", Down, "   \u2191 ", Up))
+# rounded coordinates and duplicate removal keep the vector PDF small without visible change
+volc_plot <- volc |> dplyr::mutate(logFC = round(logFC, 2), nlp = round(nlp, 2)) |>
+  dplyr::distinct(Software, contrast, logFC, nlp, class)
+fig_s9 <- ggplot2::ggplot(volc_plot, ggplot2::aes(logFC, nlp, colour = class)) +
+  ggplot2::geom_point(size = 0.25, alpha = 0.6, shape = 16) +
+  ggplot2::geom_hline(yintercept = -log10(0.05), linetype = "dashed", linewidth = 0.2) +
+  ggplot2::geom_text(data = volc_n, ggplot2::aes(x = -Inf, y = Inf, label = label), inherit.aes = FALSE,
+                     hjust = -0.05, vjust = 1.4, size = 2.2) +
+  ggplot2::scale_colour_manual(values = c(Down = "#0072B2", `Not significant` = "grey70", Up = "#D55E00"), name = NULL) +
+  ggplot2::facet_grid(contrast ~ Software, scales = "free_x", labeller = ggplot2::label_wrap_gen(22)) +
+  ggplot2::labs(x = "log2 fold change", y = expression(-log[10]~"adjusted P (capped at 20)")) +
+  ggplot2::guides(colour = ggplot2::guide_legend(override.aes = list(size = 2, alpha = 1))) +
+  ggplot2::theme_bw(base_size = 9) +
+  ggplot2::theme(legend.position = "bottom", strip.text.y = ggplot2::element_text(size = 6.5, angle = 0, hjust = 0),
+                 strip.text.x = ggplot2::element_text(face = "bold"), panel.grid.minor = ggplot2::element_blank())
+
+print(fig_s9)
+saveRDS(fig_s9, "Outputs_5software/p_volcano_11_contrasts_68.rds")
+export_figure(fig_s9, "Supp_Figure_S9_Volcano_11_contrasts", 11, 13)
+}, error = function(e) message("Supplementary Figure S9 failed: ", conditionMessage(e)))
+}
+```
+
+Each panel shows the log2 fold change and the Benjamini-Hochberg adjusted P value of every protein group tested in one of the 11 planned contrasts (68 retained runs, `msqrob2` models of Figure 6). Blue and orange points are significant at an adjusted P < 0.05 (decreased and increased, respectively); the dashed line marks 0.05 and the numbers give the counts of significant protein groups (they equal the counts in Figure 6A). Adjusted P values are capped at $10^{-20}$ for display.
+
+## Supplementary Figure S10: Cross-pipeline agreement for all 11 contrasts
+
+```{r export_supp_figure_S10_contrast_agreement, eval=TRUE, message=FALSE, warning=FALSE, fig.width=11, fig.height=5.5, dev="cairo_pdf"}
+rm(list = setdiff(ls(), c(keep_globals, "cache_dir", "mainFigs_dir", "export_figure", "clean_panel", "have_inputs", "tag_panels", "no_title")))
+invisible(gc(verbose = FALSE))
+library(ggplot2)
+if (have_inputs(file.path(cache_dir, "qf_models_68runs_5sw.rds"), "Supplementary Figure S10")) {
+tryCatch({
+# Pairwise agreement of log2 fold changes (Lin's CCC) across the five pipelines for all 11 contrasts
+ccc <- function(x, y) {
+  ok <- is.finite(x) & is.finite(y); x <- x[ok]; y <- y[ok]
+  if (length(x) < 10) return(NA_real_)
+  2 * mean((x - mean(x)) * (y - mean(y))) / (mean((x - mean(x))^2) + mean((y - mean(y))^2) + (mean(x) - mean(y))^2)
+}
+cache <- readRDS(file.path(cache_dir, "qf_models_68runs_5sw.rds"))
+contrasts_68 <- cache$planned_contrasts$Contrast
+sw_order <- c("AlphaDIA", "DIA-NN", "MaxDIA", "OpenDIA", "Spectronaut")
+pairs <- utils::combn(sw_order, 2, simplify = FALSE)
+agree <- dplyr::bind_rows(lapply(contrasts_68, function(cn) {
+  lfc <- lapply(sw_order, function(sw) {
+    r <- as.data.frame(SummarizedExperiment::rowData(cache$qf_models[[sw]][["proteins"]])[[cn]])
+    setNames(r$logFC, rownames(r))
+  }); names(lfc) <- sw_order
+  dplyr::bind_rows(lapply(pairs, function(p) {
+    sh <- intersect(names(lfc[[p[1]]]), names(lfc[[p[2]]]))
+    data.frame(contrast = cn, pair = paste(p[1], "vs", p[2]), n_shared = sum(is.finite(lfc[[p[1]]][sh]) & is.finite(lfc[[p[2]]][sh])),
+               CCC = ccc(lfc[[p[1]]][sh], lfc[[p[2]]][sh]))
+  }))
+})) |>
+  dplyr::mutate(contrast = factor(contrast, levels = contrasts_68),
+                pair = factor(pair, levels = rev(vapply(pairs, paste, "", collapse = " vs "))))
+fig_s10 <- ggplot2::ggplot(agree, ggplot2::aes(contrast, pair, fill = CCC)) +
+  ggplot2::geom_tile(colour = "white") +
+  ggplot2::geom_text(ggplot2::aes(label = sprintf("%.2f", CCC), colour = CCC < 0.45), size = 2.8) +
+  ggplot2::scale_colour_manual(values = c(`TRUE` = "white", `FALSE` = "black"), guide = "none") +
+  ggplot2::scale_fill_viridis_c(limits = c(0, 1), name = "Lin's CCC\nof log2FC") +
+  ggplot2::scale_x_discrete(labels = function(x) stringr::str_wrap(x, 12)) +
+  ggplot2::labs(x = NULL, y = NULL) +
+  ggplot2::theme_minimal(base_size = 10) +
+  ggplot2::theme(panel.grid = ggplot2::element_blank(), axis.text.x = ggplot2::element_text(size = 7.5))
+
+print(fig_s10)
+saveRDS(fig_s10, "Outputs_5software/p_contrast_agreement_ccc_68.rds")
+write.csv(agree, "Outputs_5software/contrast_agreement_ccc_68.csv", row.names = FALSE)
+export_figure(fig_s10, "Supp_Figure_S10_Contrast_agreement_CCC", 11, 5.5)
+}, error = function(e) message("Supplementary Figure S10 failed: ", conditionMessage(e)))
+}
+```
+
+Each tile gives Lin's concordance correlation coefficient (CCC) between the log2 fold changes of two pipelines for one of the 11 planned contrasts (68 retained runs, `msqrob2` models of Figure 6), computed on the protein groups quantified by both pipelines. Median agreement across the ten pipeline pairs is highest for the JNK inhibitor effect at 24 h (0.70) and KO vs CTRL at baseline (0.68) and lowest for the CTRL cisplatin comparisons (0.37 for 6 h vs baseline, 0.39 for 24 h vs 6 h), which have few strong effects. Pairs that include MaxDIA agree least (median CCC 0.37, versus 0.60 for the other pairs), in line with its low numbers of significant protein groups; AlphaDIA vs OpenDIA and AlphaDIA vs DIA-NN agree most.
+
 ## Supplementary figure manifest
 
 ```{r supp_figure_manifest, eval=TRUE, message=FALSE, warning=FALSE}
@@ -16745,7 +16852,8 @@ rm(list = setdiff(ls(), c(keep_globals, "mainFigs_dir", "export_figure", "clean_
 expected <- c("Supp_Figure_S1_Study_design_and_filtering", "Supp_Figure_S2_Normalization",
               "Supp_Figure_S3_Group4_biological_QC", "Supp_Figure_S4_Pairwise_logFC_scatter",
               "Supp_Figure_S5_JUN_proteotypicity", "Supp_Figure_S6_FDR_sensitivity",
-              "Supp_Figure_S7_Protein_inference", "Supp_Figure_S8_Harmonised_protein_inference")
+              "Supp_Figure_S7_Protein_inference", "Supp_Figure_S8_Harmonised_protein_inference",
+              "Supp_Figure_S9_Volcano_11_contrasts", "Supp_Figure_S10_Contrast_agreement_CCC")
 manifest <- data.frame(Figure = sub("^(Supp_Figure_S[0-9]+).*", "\\1", expected), File = paste0(expected, ".pdf"),
                        Exported = file.exists(file.path(mainFigs_dir, paste0(expected, ".pdf"))))
 write.csv(manifest, file.path(mainFigs_dir, "supplementary_figure_manifest.csv"), row.names = FALSE)
